@@ -1,0 +1,69 @@
+{
+  "name": "My Game",
+  "scenesDir": "scenes",
+  "assets": {
+    "dir": "models",
+    "url": "/models"
+  },
+  "scripts": "scripts",
+  "tags": [
+    "Untagged"
+  ],
+  "layers": [
+    "Default"
+  ],
+  "components": {
+    "PlayerSpawn": {
+      "label": "Player Spawn",
+      "gizmo": "marker",
+      "fields": {}
+    }
+  },
+  "settings": {
+    "sky": {
+      "label": "Sky",
+      "fields": {
+        "mode": {
+          "type": "select",
+          "label": "Background",
+          "default": "skybox",
+          "options": [
+            "skybox",
+            "solid"
+          ]
+        },
+        "zenith": {
+          "type": "color",
+          "label": "Zenith",
+          "default": "#3b5f8a"
+        },
+        "midSky": {
+          "type": "color",
+          "label": "Mid sky",
+          "default": "#8fb0cc"
+        },
+        "horizon": {
+          "type": "color",
+          "label": "Horizon",
+          "default": "#d5dde2"
+        },
+        "cloudOpacity": {
+          "type": "number",
+          "label": "Cloud opacity",
+          "default": 100,
+          "min": 0,
+          "max": 100,
+          "step": 1
+        },
+        "rotation": {
+          "type": "number",
+          "label": "Rotation",
+          "default": 0,
+          "min": 0,
+          "max": 359,
+          "step": 1
+        }
+      }
+    }
+  }
+}

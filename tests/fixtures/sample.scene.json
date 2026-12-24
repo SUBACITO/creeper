@@ -1,0 +1,181 @@
+{
+  "version": 1,
+  "name": "sample",
+  "deleted": [
+    "Old_Building"
+  ],
+  "sky": {
+    "mode": "skybox",
+    "zenith": "#293b9e",
+    "rotation": 0
+  },
+  "objects": [
+    {
+      "name": "Sun",
+      "static": false,
+      "tag": "Untagged",
+      "layer": "Default",
+      "visible": true,
+      "position": [
+        0,
+        60,
+        0
+      ],
+      "rotationDeg": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "originalPath": "HemisphereLight"
+    },
+    {
+      "name": "Town",
+      "static": false,
+      "tag": "Untagged",
+      "layer": "Default",
+      "visible": true,
+      "position": [
+        517.725,
+        3.72,
+        640.159
+      ],
+      "rotationDeg": [
+        0,
+        80.55,
+        0
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "isEmpty": true
+    },
+    {
+      "name": "House",
+      "path": "Town/House",
+      "static": true,
+      "tag": "Untagged",
+      "layer": "Default",
+      "visible": false,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotationDeg": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        0.8,
+        0.86,
+        0.8
+      ],
+      "assetUrl": "/models/house.glb",
+      "components": {
+        "BoxCollider": {
+          "enabled": true,
+          "center": [
+            0,
+            7.58,
+            0
+          ],
+          "size": [
+            12,
+            15,
+            12
+          ]
+        },
+        "GameOnly": {
+          "any": [
+            1,
+            "x",
+            null
+          ]
+        }
+      }
+    },
+    {
+      "name": "Door",
+      "path": "Town/House/House_Root/Walls/Door",
+      "static": false,
+      "tag": "Untagged",
+      "layer": "Default",
+      "visible": true,
+      "position": [
+        1,
+        0,
+        2
+      ],
+      "rotationDeg": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "name": "Roof",
+      "path": "Town/House/House_Root/Roof",
+      "static": false,
+      "tag": "Untagged",
+      "layer": "Default",
+      "visible": false,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotationDeg": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "name": "Spawn",
+      "static": false,
+      "tag": "Untagged",
+      "layer": "Default",
+      "visible": true,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotationDeg": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "isEmpty": true,
+      "components": {
+        "PlayerSpawn": {}
+      },
+      "futureField": {
+        "keep": true
+      }
+    }
+  ]
+}

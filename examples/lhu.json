@@ -1,0 +1,41 @@
+{
+  "name": "LHU30",
+  "scenesDir": "shared/config/scenes",
+  "assets": { "dir": "public/models", "url": "/models" },
+  "tags": ["Untagged", "Building", "Prop", "Vegetation", "Interactive"],
+  "layers": ["Default", "Campus", "Street", "IgnoreRaycast"],
+  "components": {
+    "BoxCollider": {
+      "label": "Box Collider",
+      "gizmo": "box",
+      "fields": {
+        "enabled": { "type": "boolean", "label": "Enabled", "default": true },
+        "center": { "type": "vec3", "label": "Center", "default": [0, 0, 0], "step": 0.1 },
+        "size": { "type": "vec3", "label": "Size", "default": [1, 1, 1], "min": 0.1, "step": 0.1 }
+      }
+    },
+    "MeshCollider": {
+      "label": "Mesh Collider",
+      "fields": { "enabled": { "type": "boolean", "label": "Enabled", "default": true } }
+    },
+    "PlayerSpawn": { "label": "Player Spawn", "gizmo": "marker", "fields": {} },
+    "WheelFun": { "label": "Ferris Wheel", "gizmo": "marker", "fields": {} },
+    "BuuLongMap": { "label": "Buu Long Map", "fields": {} }
+  },
+  "settings": {
+    "sky": {
+      "label": "Sky",
+      "fields": {
+        "mode": { "type": "select", "label": "Background", "default": "skybox", "options": ["skybox", "solid"] },
+        "zenith": { "type": "color", "label": "Zenith", "default": "#293b9e" },
+        "midSky": { "type": "color", "label": "Mid sky", "default": "#7799f6" },
+        "horizon": { "type": "color", "label": "Horizon", "default": "#ffd5ec" },
+        "cloudOpacity": { "type": "number", "label": "Cloud opacity", "default": 100, "min": 0, "max": 100, "step": 1 },
+        "rotation": { "type": "number", "label": "Rotation", "default": 0, "min": 0, "max": 359, "step": 1 }
+      }
+    }
+  },
+  "previews": {
+    "BuuLongMap": { "module": "map-editor/map/index.js", "export": "buildMap" }
+  }
+}

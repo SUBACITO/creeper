@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "name": "main",
+  "objects": [
+    {
+      "name": "Sun",
+      "isEmpty": true,
+      "position": [
+        0,
+        10,
+        0
+      ],
+      "rotationDeg": [
+        -50,
+        30,
+        0
+      ],
+      "components": {
+        "Light": {
+          "enabled": true,
+          "kind": "Directional",
+          "color": "#fff4e0",
+          "intensity": 1,
+          "range": 15,
+          "angle": 50,
+          "softness": 0.3,
+          "castShadows": true,
+          "shadowDistance": 50
+        }
+      }
+    }
+  ]
+}

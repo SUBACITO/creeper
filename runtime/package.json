@@ -1,0 +1,12 @@
+{
+  "name": "creeper",
+  "version": "0.1.0",
+  "type": "module",
+  "exports": "./index.ts",
+  "peerDependencies": {
+    "three": ">=0.170"
+  },
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "^0.21.0"
+  }
+}

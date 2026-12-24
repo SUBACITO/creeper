@@ -1,0 +1,97 @@
+import {
+  BoxGeometry, BufferGeometry, CapsuleGeometry, ConeGeometry, EdgesGeometry, Group, Float32BufferAttribute, LineBasicMaterial,
+  LineSegments, MathUtils, Mesh, MeshBasicMaterial, SphereGeometry, CircleGeometry, type Object3D,
+} from 'three';
+import { isJsonObject, type Json } from '../../domain/json';
+import type { ComponentSchema } from '../../domain/schema';
+import { readField } from '../../domain/schema';
+
+const boxEdges = new EdgesGeometry(new BoxGeometry(1, 1, 1));
+const capsule: BufferGeometry = new EdgesGeometry(new CapsuleGeometry(0.4, 1, 2, 8));
+const ball: BufferGeometry = new EdgesGeometry(new SphereGeometry(1, 12, 8), 1);
+const arrow = new ConeGeometry(0.18, 0.5, 8).rotateX(-Math.PI / 2).translate(0, 0.9, -0.75);
+const lineMaterial = new LineBasicMaterial({ color: 0x5fbf72, depthTest: false, transparent: true });
+const markerMaterial = new MeshBasicMaterial({ color: 0x5fbf72 });
+
+const cameraBody = new BoxGeometry(0.3, 0.3, 0.45).translate(0, 0, 0.225);
+
+/** Edges of what a camera sees, up to a distance that shows where it looks. */
+function viewEdges(fov: number, length = 1.5, aspect = 16 / 9): BufferGeometry {
+  const y = Math.min(length * Math.tan(MathUtils.degToRad(fov / 2)), 4);
+  const x = y * aspect;
+  const corners = [[-x, -y], [x, -y], [x, y], [-x, y]].map(([cx, cy]) => [cx!, cy!, -length]);
+  const points = corners.flatMap((corner, i) => [[0, 0, 0], corner, corner, corners[(i + 1) % 4]!]);
+  // A roof on the upper edge, as the up side is hard to tell otherwise
+  points.push([-x * 0.3, y * 1.1, -length], [0, y * 1.5, -length], [0, y * 1.5, -length], [x * 0.3, y * 1.1, -length]);
+  return new BufferGeometry().setAttribute('position', new Float32BufferAttribute(points.flat(), 3));
+}
+
+const bulb = new SphereGeometry(0.14, 12, 8);
+const ring = new EdgesGeometry(new CircleGeometry(1, 48));
+
+const lines = (points: number[][]): LineSegments =>
+  new LineSegments(new BufferGeometry().setAttribute('position', new Float32BufferAttribute(points.flat(), 3)), lineMaterial);
+
+const around = (count: number, radius: number, z: number) => Array.from({ length: count }, (_, i) => {
+  const angle = (i / count) * Math.PI * 2;
+  return [Math.cos(angle) * radius, Math.sin(angle) * radius, z];
+});
+
+/** A bulb, and lines the way it shines. How far it reaches shows only while it is selected. */
+function lightGizmo(schema: ComponentSchema, data: Json): Object3D[] {
+  const read = (key: string) => readField(schema, data, key);
+  const kind = read('kind');
+  const range = read('range') as number;
+  const parts: Object3D[] = [new Mesh(bulb, new MeshBasicMaterial({ color: read('color') as string }))];
+  const reach: Object3D[] = [];
+  if (kind === 'Point') {
+    parts.push(lines(around(8, 0.22, 0).flatMap((p) => [p, p.map((n) => n * 1.7)])));
+    for (const [x, y] of [[0, 0], [Math.PI / 2, 0], [0, Math.PI / 2]] as const) {
+      const circle = new LineSegments(ring, lineMaterial);
+      circle.rotation.set(x, y, 0);
+      circle.scale.setScalar(range);
+      reach.push(circle);
+    }
+  } else if (kind === 'Spot') {
+    const slope = Math.min(Math.tan(MathUtils.degToRad(read('angle') as number / 2)), 20);
+    parts.push(lines(around(4, slope * 0.8, -0.8).flatMap((p) => [[0, 0, 0], p])));
+    const edge = around(32, slope * range, -range);
+    reach.push(lines([...edge.flatMap((p, i) => [p, edge[(i + 1) % edge.length]!]), ...edge.filter((_, i) => i % 8 === 0).flatMap((p) => [[0, 0, 0], p])]));
+  } else parts.push(lines([[0, 0, 0], ...around(6, 0.25, 0)].flatMap((p) => [p, [p[0]!, p[1]!, -1.4]])));
+  for (const part of reach) part.userData.selectedOnly = true;
+  return [...parts, ...reach];
+}
+
+/** Helpers are drawn for the author only: they do not count as part of the object. */
+export const isHelper = (object: Object3D): boolean => object.userData.helper === true;
+
+export function createGizmo(schema: ComponentSchema, data: Json): Object3D | null {
+  if (!schema.gizmo || (isJsonObject(data) && data.enabled === false)) return null;
+  const gizmo = new Group();
+  if (schema.gizmo === 'box') {
+    const box = new LineSegments(boxEdges, lineMaterial);
+    box.position.fromArray(readField(schema, data, 'center') as number[]);
+    box.scale.fromArray(readField(schema, data, 'size') as number[]);
+    box.renderOrder = 10;
+    gizmo.add(box);
+  } else if (schema.gizmo === 'sphere' || schema.gizmo === 'capsule') {
+    const radius = readField(schema, data, 'radius') as number;
+    const length = schema.gizmo === 'capsule' ? Math.max(readField(schema, data, 'height') as number - 2 * radius, 0) : 0;
+    const shape = length > 0 ? new EdgesGeometry(new CapsuleGeometry(radius, length, 3, 12), 1) : ball;
+    const outline = new LineSegments(shape, lineMaterial);
+    if (shape === ball) outline.scale.setScalar(radius);
+    outline.position.fromArray(readField(schema, data, 'center') as number[]);
+    outline.renderOrder = 10;
+    gizmo.add(outline);
+  } else if (schema.gizmo === 'light') {
+    gizmo.add(...lightGizmo(schema, data));
+  } else if (schema.gizmo === 'camera') {
+    gizmo.add(new LineSegments(viewEdges(readField(schema, data, 'fov') as number), lineMaterial), new Mesh(cameraBody, markerMaterial));
+  } else {
+    const body = new LineSegments(capsule, lineMaterial);
+    body.position.y = 0.9;
+    gizmo.add(body, new Mesh(arrow, markerMaterial));
+  }
+  gizmo.traverse((node) => { node.userData.helper = true; });
+  return gizmo;
+}

@@ -1,0 +1,20 @@
+import type { Editor } from '../application/editor';
+import type { EntityId } from '../domain/scene';
+import { LIGHT_KINDS } from '../domain/looks';
+import { SHAPE_NAMES } from '../domain/shapes';
+import type { MenuItem } from './components/Menu';
+
+/** Everything that can be created in a scene, at the root or inside an object. */
+export function createMenu(editor: Editor, parentId: EntityId | null = null): MenuItem[] {
+  const disabled = editor.state.scene === null;
+  return [
+    parentId ? { label: 'Group', disabled, run: () => editor.createGroup(parentId) } : 'createGroup',
+    {
+      label: '3D Object',
+      disabled,
+      items: SHAPE_NAMES.map((shape) => ({ label: shape, run: () => editor.createShape(shape, parentId) })),
+    },
+    { label: 'Light', disabled, items: LIGHT_KINDS.map((kind) => ({ label: `${kind} Light`, run: () => editor.createLight(kind, parentId) })) },
+    { label: 'Camera', disabled, run: () => editor.createCamera(parentId) },
+  ];
+}

@@ -1,0 +1,43 @@
+:root {
+  --bg: #161917;
+  --surface: #1e2220;
+  --raised: #282d2a;
+  --hover: #313733;
+  --line: #0f1110;
+  --line-soft: #333a36;
+  --text: #dfe5e0;
+  --muted: #929d95;
+  --accent: #5fbf72;
+  --accent-soft: #28442e;
+  --danger: #ee7b70;
+  --warning: #e3b457;
+  --axis-x: #f07a72;
+  --axis-y: #86cc6f;
+  --axis-z: #71a7f2;
+  --radius: 4px;
+  --shadow: 0 8px 28px rgb(0 0 0 / 45%);
+  color-scheme: dark;
+  accent-color: var(--accent);
+  font: 12px/1.4 'Segoe UI', system-ui, sans-serif;
+}
+
+.dock-theme {
+  --dv-group-view-background-color: var(--surface);
+  --dv-tabs-and-actions-container-background-color: var(--bg);
+  --dv-tabs-and-actions-container-height: 30px;
+  --dv-tabs-and-actions-container-font-size: 12px;
+  --dv-activegroup-visiblepanel-tab-background-color: var(--surface);
+  --dv-inactivegroup-visiblepanel-tab-background-color: var(--surface);
+  --dv-activegroup-hiddenpanel-tab-background-color: var(--bg);
+  --dv-inactivegroup-hiddenpanel-tab-background-color: var(--bg);
+  --dv-activegroup-visiblepanel-tab-color: var(--text);
+  --dv-inactivegroup-visiblepanel-tab-color: var(--text);
+  --dv-activegroup-hiddenpanel-tab-color: var(--muted);
+  --dv-inactivegroup-hiddenpanel-tab-color: var(--muted);
+  --dv-tab-divider-color: transparent;
+  --dv-separator-border: var(--line);
+  --dv-active-sash-color: var(--accent);
+  --dv-active-sash-transition-delay: 0.1s;
+  --dv-drag-over-background-color: rgb(95 191 114 / 18%);
+  --dv-icon-hover-background-color: var(--hover);
+}
