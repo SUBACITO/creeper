@@ -211,3 +211,20 @@ test('folders outside the project are in the tree too', async () => {
   const { file } = await (await fetch(`${base}/apart/location?path=${encodeURIComponent('models (models)/props/tree.glb')}`)).json() as { file: string };
   expect(file).toBe(path.join(game, 'models/props/tree.glb'));
 });
+
+test('prefabs are read, created and saved like scenes; sounds are checked and served', async () => {
+  const data = { version: 1, objects: [{ name: 'Enemy', isEmpty: true, components: { AudioSource: { clip: '/models/imported/hit.wav' } } }] };
+  expect((await post('demo/prefabs/Enemy', { data })).status).toBe(200);
+  expect((await post('demo/prefabs/Enemy', { data })).status).toBe(409);
+  expect(fs.existsSync(path.join(game, 'prefabs/Enemy.prefab.json'))).toBe(true);
+  const [file] = await (await fetch(`${base}/demo/prefabs`)).json() as { name: string; revision: string; data: unknown }[];
+  expect(file).toMatchObject({ name: 'Enemy', data });
+  const save = await fetch(`${base}/demo/prefabs/Enemy`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ data, revision: 'stale' }) });
+  expect(save.status).toBe(409);
+  const upload = (name: string, body: string) => fetch(`${base}/demo/assets?name=${name}`, { method: 'POST', body });
+  expect((await upload('hit.wav', 'not a sound, really')).status).toBe(400);
+  expect((await upload('hit.wav', 'RIFF0000WAVEfmt ')).status).toBe(200);
+  expect((await fetch(`${base}/demo/files/imported/hit.wav`)).headers.get('content-type')).toBe('audio/wav');
+  expect(await (await fetch(`${base}/demo/asset-usage?url=/models/imported/hit.wav`)).json()).toEqual(['Enemy (prefab)']);
+  expect((await fetch(`${base}/demo/build/..%2f..%2fcreeper.json`)).status).toBe(403);
+});

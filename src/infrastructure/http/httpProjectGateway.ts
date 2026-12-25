@@ -1,5 +1,5 @@
 import { ConflictError, type LoadedScene, type ProjectGateway } from '../../application/ports';
-import type { Asset, FolderListing, Project, ProjectEntry, ProjectList } from '../../domain/project';
+import type { Asset, BuiltGame, FolderListing, Project, ProjectEntry, ProjectList } from '../../domain/project';
 import type { SceneDocument } from '../../domain/scene';
 import { parseScene, serializeScene } from '../format/sceneFormat';
 
@@ -34,6 +34,11 @@ export function assetHref(project: Project, assets: readonly Asset[], url: strin
   return `${API}/${enc(project.id)}/files/${segments.map(enc).join('/')}`;
 }
 
+interface SceneFile {
+  readonly data: unknown;
+  readonly revision: string;
+}
+
 export class HttpProjectGateway implements ProjectGateway {
   constructor(private readonly newId: () => string = () => crypto.randomUUID()) {}
 
@@ -47,13 +52,32 @@ export class HttpProjectGateway implements ProjectGateway {
   listFiles = (id: string) => request<ProjectEntry[]>(`/${enc(id)}/tree`);
   findAssetUsage = (id: string, url: string) => request<string[]>(`/${enc(id)}/asset-usage?url=${enc(url)}`);
 
+  build = (id: string) => request<BuiltGame>(`/${enc(id)}/build`, { method: 'POST' });
+
   async loadScene(id: string, name: string): Promise<LoadedScene> {
-    const { data, revision } = await request<{ data: unknown; revision: string }>(`/${enc(id)}/scenes/${enc(name)}`);
+    const { data, revision } = await request<SceneFile>(`/${enc(id)}/scenes/${enc(name)}`);
     return { scene: parseScene(data, name, this.newId), revision };
   }
 
+  async loadPrefab(id: string, name: string): Promise<LoadedScene> {
+    return this.readPrefab(name, await request<SceneFile>(`/${enc(id)}/prefabs/${enc(name)}`));
+  }
+
+  async loadPrefabs(id: string): Promise<LoadedScene[]> {
+    const files = await request<(SceneFile & { name: string })[]>(`/${enc(id)}/prefabs`);
+    return files.map((file) => this.readPrefab(file.name, file));
+  }
+
+  private readPrefab(name: string, { data, revision }: SceneFile): LoadedScene {
+    return { scene: { ...parseScene(data, name, this.newId), prefab: true }, revision };
+  }
+
+  async createPrefab(id: string, prefab: SceneDocument): Promise<void> {
+    await request(`/${enc(id)}/prefabs/${enc(prefab.name)}`, json('POST', { data: serializeScene(prefab) }));
+  }
+
   async saveScene(id: string, scene: SceneDocument, revision: string | null): Promise<string> {
-    const saved = await request<{ revision: string }>(`/${enc(id)}/scenes/${enc(scene.name)}`, json('PUT', { data: serializeScene(scene), revision }));
+    const saved = await request<{ revision: string }>(`/${enc(id)}/${scene.prefab ? 'prefabs' : 'scenes'}/${enc(scene.name)}`, json('PUT', { data: serializeScene(scene), revision }));
     return saved.revision;
   }
 

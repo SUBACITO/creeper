@@ -1,6 +1,6 @@
 import type { Json } from '../../domain/json';
 import { isFieldShown, readField, type ObjectSchema } from '../../domain/schema';
-import { ImageField } from './ImageField';
+import { AssetField } from './AssetField';
 import { NumberField, Vec3Field } from './NumberField';
 
 interface Props {
@@ -35,7 +35,7 @@ export function SchemaFields({ schema, data, skip, onChange }: Props) {
         </div>
       );
     }
-    if (field.type === 'image') return <ImageField key={key} label={field.label} value={value as string} onChange={(url) => onChange(key, url)} />;
+    if (field.type === 'image' || field.type === 'sound') return <AssetField key={key} kind={field.type} label={field.label} value={value as string} onChange={(url) => onChange(key, url)} />;
     return (
       <label className="field" key={key}>
         <span className="field-label">{field.label}</span>

@@ -1,0 +1,437 @@
+import { Object3D, Vector3, type Camera } from 'three';
+
+/** Component of a scene file that shows something in front of the game. */
+export const UI = 'UI';
+
+/** Component of a scene file that holds UI. */
+export const CANVAS = 'Canvas';
+
+export const CANVAS_DEFAULTS = {
+  enabled: true,
+  space: 'Screen' as 'Screen' | 'World',
+  /** Units on the shorter side of the screen, so a layout fits a phone as well as a monitor. */
+  units: 720,
+  order: 0,
+};
+
+export const UI_DEFAULTS = {
+  enabled: true,
+  kind: 'Panel' as 'Panel' | 'Text' | 'Button' | 'Input' | 'Image' | 'Bar',
+  anchor: 'Center',
+  x: 0,
+  y: 0,
+  width: 200,
+  height: 60,
+  text: '',
+  fontSize: 24,
+  bold: false,
+  align: 'Center',
+  textColor: '#ffffff',
+  background: '#000000',
+  backgroundOpacity: 0.5,
+  radius: 8,
+  image: '',
+  fit: 'Stretch',
+  value: 1,
+  barColor: '#4caf50',
+  goTo: '',
+  /** Shown in an Input while it is empty. */
+  placeholder: '',
+  /** Most characters an Input takes; 0 is no limit. */
+  maxLength: 0,
+  /** For passwords: shows dots. */
+  secret: false,
+  arrange: 'Free',
+  gap: 12,
+  padding: 16,
+};
+
+export type UiValues = typeof UI_DEFAULTS;
+
+/** Values of another type than expected are ignored. */
+function read<T extends object>(defaults: T, data: unknown): T {
+  const given = (data ?? {}) as Record<string, unknown>;
+  return Object.fromEntries(Object.entries(defaults).map(([key, fallback]) =>
+    [key, typeof given[key] === typeof fallback ? given[key] : fallback])) as T;
+}
+
+export const readUi = (data: unknown): UiValues => read(UI_DEFAULTS, data);
+
+const SIDES: Readonly<Record<string, number>> = { Top: 0, Left: 0, Bottom: 100, Right: 100 };
+
+/** Where an element is in its parent, in percent; 50 when the anchor does not say. */
+function anchorOf(anchor: string): readonly [number, number] {
+  const words = anchor.split(' ');
+  const of = (...sides: string[]) => SIDES[words.find((word) => sides.includes(word)) ?? ''] ?? 50;
+  return [of('Left', 'Right'), of('Top', 'Bottom')];
+}
+
+const alpha = (color: string, opacity: number) =>
+  color + Math.round(Math.min(Math.max(opacity, 0), 1) * 255).toString(16).padStart(2, '0');
+
+const FLEX: Readonly<Record<string, string>> = { Left: 'flex-start', Center: 'center', Right: 'flex-end' };
+const FITS: Readonly<Record<string, string>> = { Stretch: '100% 100%', Contain: 'contain', Cover: 'cover' };
+
+export type Placement = 'free' | 'row';
+
+/** CSS of an element. `row` is for one that its parent arranges. */
+export function styleOf(v: UiValues, placement: Placement, href: string | null = v.image || null): Record<string, string> {
+  const size = (units: number) => (units > 0 ? `${units}px` : 'max-content');
+  const [px, py] = anchorOf(v.anchor);
+  const stretched = placement === 'free' && v.anchor === 'Stretch';
+  const arranged = v.kind === 'Panel' && v.arrange !== 'Free';
+  return {
+    display: 'flex',
+    position: placement === 'row' ? 'relative' : 'absolute',
+    flex: 'none',
+    left: placement !== 'free' ? 'auto' : stretched ? '0' : `calc(${px}% + ${v.x}px)`,
+    top: placement !== 'free' ? 'auto' : stretched ? '0' : `calc(${py}% + ${v.y}px)`,
+    transform: placement === 'row' || stretched ? 'none' : `translate(${-px}%, ${-py}%)`,
+    width: stretched ? '100%' : size(v.width),
+    height: stretched ? '100%' : size(v.height),
+    'flex-direction': arranged && v.arrange === 'Column' ? 'column' : 'row',
+    gap: arranged ? `${v.gap}px` : '0',
+    padding: arranged ? `${v.padding}px` : '0',
+    'align-items': 'center',
+    'justify-content': v.kind === 'Panel' ? 'center' : FLEX[v.align] ?? 'center',
+    'text-align': v.align.toLowerCase(),
+    font: `${v.bold ? 700 : 400} ${v.fontSize}px/1.25 system-ui, sans-serif`,
+    color: v.textColor,
+    'background-color': alpha(v.background, v.backgroundOpacity),
+    'background-image': href ? `url(${JSON.stringify(href)})` : 'none',
+    'background-size': FITS[v.fit] ?? 'contain',
+    'background-position': 'center',
+    'background-repeat': 'no-repeat',
+    'border-radius': `${v.radius}px`,
+    overflow: v.kind === 'Bar' ? 'hidden' : 'visible',
+    // What only shows something lets clicks through to the game
+    'pointer-events': v.kind === 'Button' || v.kind === 'Input' || (v.kind === 'Panel' && v.backgroundOpacity > 0) ? 'auto' : 'none',
+  };
+}
+
+/** The part of the UI that belongs to one object. */
+export class UiElement {
+  /** @internal */
+  values: UiValues;
+  /** @internal */
+  placement: Placement = 'free';
+  /** @internal Null for one outside every canvas. */
+  canvas: Canvas | null = null;
+  /** @internal */
+  node: HTMLElement | null = null;
+  /** @internal Its children come after this. */
+  label: HTMLElement | null = null;
+  private fill: HTMLElement | null = null;
+  /** What the player types in. */
+  private field: HTMLInputElement | null = null;
+  private wantsFocus = false;
+  private off = false;
+
+  /** @internal */
+  constructor(readonly object: Object3D, public data: unknown, private readonly options: OverlayOptions) {
+    this.values = readUi(data);
+    if (typeof document === 'undefined') return;
+    const isButton = this.values.kind === 'Button' && !options.editing;
+    this.node = document.createElement(isButton ? 'button' : 'div');
+    this.fill = document.createElement('div');
+    this.label = document.createElement('span');
+    this.node.append(this.fill, this.label);
+    if (this.values.kind === 'Input' && !options.editing) this.makeField();
+    if (!isButton) return;
+    // The keys keep going to the game
+    this.node.addEventListener('pointerdown', (event) => event.preventDefault());
+    this.node.addEventListener('mousedown', (event) => event.preventDefault());
+    this.node.addEventListener('click', () => { if (!this.off) options.onClick?.(this); });
+  }
+
+  /** The HTML element, for what the Inspector does not offer. */
+  get element(): HTMLElement {
+    if (!this.node) throw new Error('there is no page to show a UI on');
+    return this.node;
+  }
+
+  get text(): string {
+    return this.values.text;
+  }
+
+  set text(value: string) {
+    this.change({ text: String(value) });
+  }
+
+  /** Let the player type in this Input, as if they clicked it. */
+  focus(): void {
+    // One that was just shown can only take it once it is drawn
+    this.wantsFocus = true;
+  }
+
+  blur(): void {
+    this.wantsFocus = false;
+    this.field?.blur();
+  }
+
+  /** Whether the player types in this Input now. */
+  get focused(): boolean {
+    return this.wantsFocus || (this.field !== null && document.activeElement === this.field);
+  }
+
+  /** @internal After it was shown or hidden. */
+  settle(visible: boolean): void {
+    if (!this.wantsFocus || !visible) return;
+    this.wantsFocus = false;
+    this.field?.focus();
+  }
+
+  /** How full a Bar is, 0 to 1. */
+  get value(): number {
+    return this.values.value;
+  }
+
+  set value(value: number) {
+    this.change({ value });
+  }
+
+  get image(): string {
+    return this.values.image;
+  }
+
+  set image(url: string) {
+    this.change({ image: url });
+  }
+
+  /** A button that cannot be clicked now. */
+  get disabled(): boolean {
+    return this.off;
+  }
+
+  set disabled(value: boolean) {
+    this.off = value;
+    this.draw();
+  }
+
+  private makeField(): void {
+    const field = this.field = document.createElement('input');
+    field.autocomplete = 'off';
+    field.spellcheck = false;
+    field.addEventListener('input', () => {
+      this.values = { ...this.values, text: field.value };
+      this.options.onInput?.(this);
+    });
+    field.addEventListener('keydown', (event) => {
+      // Enter also ends a word of an input method, such as Vietnamese or Japanese
+      if (event.key === 'Enter' && !event.isComposing) this.options.onSubmit?.(this);
+      if (event.key === 'Escape') field.blur();
+    });
+    this.node!.insertBefore(field, this.label);
+  }
+
+  private change(values: Partial<UiValues>): void {
+    // Scripts set these every frame
+    if (Object.entries(values).every(([key, value]) => this.values[key as keyof UiValues] === value)) return;
+    this.values = { ...this.values, ...values };
+    this.draw();
+  }
+
+  /** @internal */
+  draw(): void {
+    const { node, fill, label, values } = this;
+    if (!node || !fill || !label) return;
+    const href = values.image ? (this.options.hrefOf ?? ((url: string) => url))(values.image) : null;
+    for (const [name, value] of Object.entries(styleOf(values, this.placement, href))) node.style.setProperty(name, value);
+    if (this.options.editing) node.style.setProperty('pointer-events', values.anchor === 'Stretch' && this.placement === 'free' ? 'none' : 'auto');
+    node.style.opacity = this.off ? '0.5' : '1';
+    if (node instanceof HTMLButtonElement) node.disabled = this.off;
+    const { field } = this;
+    if (field) {
+      // Setting it, even to the same, moves the cursor to the end
+      if (field.value !== values.text) field.value = values.text;
+      field.type = values.secret ? 'password' : 'text';
+      field.placeholder = values.placeholder;
+      field.disabled = this.off;
+      if (values.maxLength > 0) field.maxLength = values.maxLength;
+      else field.removeAttribute('maxlength');
+      Object.assign(field.style, { position: 'absolute', inset: '0', width: '100%', height: '100%', padding: '0 0.5em', font: 'inherit', color: 'inherit', textAlign: 'inherit', borderRadius: 'inherit' });
+    }
+    const shown = values.kind === 'Input' ? (field ? '' : (values.secret ? '•'.repeat(values.text.length) : values.text) || values.placeholder) : values.text;
+    label.textContent = values.kind === 'Panel' || values.kind === 'Image' ? '' : shown;
+    Object.assign(label.style, { position: 'relative', width: values.width > 0 ? '100%' : 'auto', whiteSpace: values.width > 0 ? 'pre-wrap' : 'pre', font: 'inherit', color: 'inherit', textAlign: 'inherit', display: label.textContent ? 'block' : 'none', pointerEvents: 'none', padding: values.kind === 'Input' ? '0 0.5em' : '0', opacity: values.kind === 'Input' && !values.text ? '0.6' : '1' });
+    Object.assign(fill.style, {
+      display: values.kind === 'Bar' ? 'block' : 'none', position: 'absolute', left: '0', top: '0', height: '100%', pointerEvents: 'none',
+      width: `${Math.min(Math.max(values.value, 0), 1) * 100}%`, background: values.barColor,
+    });
+  }
+}
+
+/** Holds the elements of the objects inside its own. */
+export class Canvas {
+  readonly node: HTMLElement | null = typeof document === 'undefined' ? null : document.createElement('div');
+  values = CANVAS_DEFAULTS;
+  /** Pixels in a unit. */
+  scale = 1;
+
+  constructor(readonly object: Object3D) {
+    if (this.node) this.node.style.cssText = 'position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; outline-offset: -3px';
+  }
+
+  set data(data: unknown) {
+    this.values = read(CANVAS_DEFAULTS, data);
+    // One in the world is behind one on the screen: a menu covers the health bars
+    if (this.node) this.node.style.zIndex = String(this.values.order * 2 - (this.values.space === 'World' ? 1 : 0));
+  }
+}
+
+export interface UiEntry {
+  readonly object: Object3D;
+  readonly data: unknown;
+}
+
+export interface OverlayOptions {
+  /** Address of a picture; null when there is none. */
+  hrefOf?(url: string): string | null;
+  onClick?(element: UiElement): void;
+  /** The player typed. */
+  onInput?(element: UiElement): void;
+  /** The player pressed Enter in it. */
+  onSubmit?(element: UiElement): void;
+  /** Everything can be picked with the mouse, and buttons do nothing. */
+  readonly editing?: boolean;
+}
+
+const STYLE = `
+.creeper-ui, .creeper-ui * { all: initial; box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+.creeper-ui button { cursor: pointer; transition: filter 0.1s; }
+.creeper-ui button:hover { filter: brightness(1.2); }
+.creeper-ui button:active { filter: brightness(0.85); }
+.creeper-ui button:disabled { cursor: default; filter: none; }
+.creeper-ui input { cursor: text; user-select: text; -webkit-user-select: text; }
+.creeper-ui input:focus { outline: 2px solid currentColor; }
+.creeper-ui input::placeholder { color: inherit; opacity: 0.6; }
+.creeper-ui button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+`;
+
+/** All UI of a scene, as HTML in front of the canvas. */
+export class Overlay {
+  /** Null where there is no page, such as in tests. */
+  readonly root: HTMLElement | null = null;
+  /** For elements outside every canvas. */
+  private readonly stage: Canvas;
+  private readonly canvases = new Map<Object3D, Canvas>();
+  private readonly elements = new Map<Object3D, UiElement>();
+  private readonly point = new Vector3();
+
+  constructor(private readonly options: OverlayOptions = {}) {
+    this.stage = new Canvas(new Object3D());
+    if (typeof document === 'undefined') return;
+    if (!document.getElementById('creeper-ui')) document.head.append(Object.assign(document.createElement('style'), { id: 'creeper-ui', textContent: STYLE }));
+    this.root = Object.assign(document.createElement('div'), { className: 'creeper-ui' });
+    this.root.style.cssText = 'display: block; position: absolute; inset: 0; overflow: hidden; isolation: isolate; pointer-events: none';
+    this.root.append(this.stage.node!);
+  }
+
+  of(object: Object3D): UiElement | null {
+    return this.elements.get(object) ?? null;
+  }
+
+  /** Pixels in a unit of an element. */
+  scaleOf(element: UiElement): number {
+    return (element.canvas ?? this.stage).scale;
+  }
+
+  all(): Iterable<UiElement | Canvas> {
+    return [...this.elements.values(), ...this.canvases.values()];
+  }
+
+  /** The element under a point of the page, from the target of an event. */
+  from(target: EventTarget | null): UiElement | null {
+    for (let node = target as Node | null; node && node !== this.root; node = node.parentNode) {
+      for (const element of this.elements.values()) if (element.node === node) return element;
+    }
+    return null;
+  }
+
+  /** Show exactly these. An element is inside the element or canvas of the closest object above its own. */
+  sync(entries: readonly UiEntry[], canvases: readonly UiEntry[]): void {
+    const kept = new Set(canvases.map(({ object }) => object));
+    for (const [object, canvas] of [...this.canvases]) {
+      if (kept.has(object)) continue;
+      canvas.node?.remove();
+      this.canvases.delete(object);
+    }
+    for (const { object, data } of canvases) {
+      let canvas = this.canvases.get(object);
+      if (!canvas) this.canvases.set(object, canvas = new Canvas(object));
+      canvas.data = data;
+      if (canvas.node && !canvas.node.parentNode) this.root?.append(canvas.node);
+    }
+    const shown = entries.filter(({ data }) => readUi(data).enabled);
+    const objects = new Set(shown.map(({ object }) => object));
+    for (const [object, element] of [...this.elements]) {
+      if (objects.has(object)) continue;
+      element.node?.remove();
+      this.elements.delete(object);
+    }
+    for (const { object, data } of shown) {
+      const old = this.elements.get(object);
+      if (!old) this.elements.set(object, new UiElement(object, data, this.options));
+      else if (old.data !== data) {
+        old.data = data;
+        old.values = readUi(data);
+      }
+    }
+    const next = new Map<Node, ChildNode | null>();
+    for (const { object } of shown) {
+      const element = this.elements.get(object)!;
+      let parent: UiElement | undefined;
+      element.canvas = null;
+      for (let above = object.parent; above && !parent && !element.canvas; above = above.parent) {
+        parent = this.elements.get(above);
+        element.canvas = parent?.canvas ?? this.canvases.get(above) ?? null;
+      }
+      const arranged = parent?.values.kind === 'Panel' && parent.values.arrange !== 'Free';
+      element.placement = arranged ? 'row' : 'free';
+      element.draw();
+      const container = parent?.node ?? (element.canvas ?? this.stage).node;
+      if (!container || !element.node) continue;
+      // Moving a node that is in place already would take the focus from a button
+      const place = next.has(container) ? next.get(container)! : parent ? parent.label!.nextSibling : container.firstChild;
+      if (place !== element.node) container.insertBefore(element.node, place);
+      next.set(container, element.node.nextSibling);
+    }
+  }
+
+  /** Follow the size of the screen, hidden objects, and those that move in the world. */
+  update(camera: Camera): void {
+    const { root } = this;
+    if (!root || !this.elements.size) return;
+    const { clientWidth: width, clientHeight: height } = root;
+    if (!width || !height) return;
+    camera.updateMatrixWorld();
+    for (const canvas of [this.stage, ...this.canvases.values()]) {
+      const { values, object, node } = canvas;
+      const scale = canvas.scale = Math.min(width, height) / Math.max(values.units, 1);
+      if (values.space === 'Screen') {
+        Object.assign(node!.style, { display: values.enabled ? 'block' : 'none', width: `${width / scale}px`, height: `${height / scale}px`, transform: `scale(${scale})` });
+        continue;
+      }
+      // It has no size: its elements are around the place of the object
+      object.updateWorldMatrix(true, false);
+      const { x, y, z } = this.point.setFromMatrixPosition(object.matrixWorld).project(camera);
+      Object.assign(node!.style, {
+        display: values.enabled && z > -1 && z < 1 ? 'block' : 'none', width: '0', height: '0',
+        transform: `translate(${((x + 1) / 2) * width}px, ${((1 - y) / 2) * height}px) scale(${scale})`,
+      });
+    }
+    for (const element of this.elements.values()) {
+      const { object, node } = element;
+      if (!node) continue;
+      let visible = true;
+      for (let above: Object3D | null = object; above; above = above.parent) visible &&= above.visible;
+      node.style.display = visible ? 'flex' : 'none';
+      element.settle(visible);
+    }
+  }
+
+  dispose(): void {
+    this.sync([], []);
+    this.root?.remove();
+  }
+}

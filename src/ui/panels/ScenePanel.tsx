@@ -1,3 +1,4 @@
+import { Section } from '../components/Section';
 import { SchemaFields } from '../components/SchemaFields';
 import { useEditorState, useServices } from '../services';
 
@@ -10,10 +11,9 @@ export function ScenePanel() {
   return (
     <div className="panel scroll">
       {settings.map(([name, schema]) => (
-        <section className="section" key={name}>
-          <header><h3>{schema.label}</h3></header>
+        <Section key={name} id={`settings/${name}`} title={schema.label}>
           <SchemaFields schema={schema} data={scene.settings[name]} onChange={(key, value, gesture) => editor.setSettingField(name, key, value, gesture)} />
-        </section>
+        </Section>
       ))}
     </div>
   );

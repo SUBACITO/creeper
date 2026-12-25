@@ -30,9 +30,12 @@ repository:
 my-game/
 ├── creeper.json     Settings of the project, see below
 ├── scenes/          *.scene.json
-├── models/          .glb files
+├── prefabs/         *.prefab.json
+├── models/          .glb files, pictures and sounds
 ├── scripts/         Script components
 ├── tsconfig.json    Lets your code editor check the scripts
+├── dist/            The built game. Made by **Build**
+├── dist-server/     Its server, for a game that is played together
 └── .creeper/        Made by Creeper on this computer: types, deleted models. Not for git
 ```
 
@@ -43,6 +46,8 @@ To use Creeper with a game that already exists, put a `creeper.json` in its fold
 | --- | --- |
 | `name` | Name shown in the editor |
 | `scenesDir` | Folder of the `*.scene.json` files, relative to `creeper.json`. Default `scenes` |
+| `prefabsDir` | Folder of the `*.prefab.json` files. Default `prefabs` |
+| `startScene` | Scene a built game begins with. Default `main`, else the first one |
 | `assets` | `dir` with the `.glb` files, and the `url` prefix the game loads them from |
 | `scripts` | Folder of the script components, relative to `creeper.json`. Optional |
 | `tags`, `layers` | Values offered in the Inspector |
@@ -50,7 +55,7 @@ To use Creeper with a game that already exists, put a `creeper.json` in its fold
 | `settings` | Data of the whole scene, such as the sky |
 | `previews` | Game modules that build an object in JavaScript, run by the editor to show it |
 
-The **Project** panel shows this folder, without hidden files and `node_modules`. Double-click a scene to open it, a
+The **Project** panel shows this folder, without hidden files, `node_modules` and `dist`. Double-click a scene to open it, a
 model to place it, and a script or another file to open it in your code editor. **+** creates a folder, scene or script.
 Import puts models in the folder you are in when it is one for models, else in `imported`. Changes made in other
 programs appear when you return to Creeper.
@@ -60,7 +65,7 @@ The list itself is in `.data/projects.json` in Creeper's folder; set `CREEPER_PR
 
 ## 3D shapes
 
-**3D Object**, in the **Object** menu, under **+** in the Hierarchy and in its right-click menu, creates a cube, sphere,
+**3D Object**, under **Add** in the toolbar, in the **Object** menu, under **+** in the Hierarchy and in its right-click menu, creates a cube, sphere,
 capsule, cylinder, plane or quad, with the sizes Unity uses. The shape is a component: change its kind, color, roughness and
 metalness in the Inspector, or add it to a group. A new shape also gets the [collider](#physics) that fits it. A game that uses the runtime shows it; other games find it in the
 scene file as `"components": { "Shape": { "shape": "Cube", "color": "#cccccc", ... } }`.
@@ -93,6 +98,211 @@ A camera looks along its -Z axis, so -Z is forward for the object it follows.
 In a script, move the camera's object, not `game.camera`, which follows it. `game.cameraObject = object` changes to another
 camera, and `game.cameraObject = null` leaves `game.camera` to your scripts.
 
+## Prefabs
+
+Right-click an object and choose **Create prefab…** to make a file of it and everything inside it. Drag that file from the Project
+panel into the scene for another instance. Double-click it, or press **Open** in the Inspector, to edit it: once saved,
+every instance in every scene changes.
+
+An instance has its own name, place, visibility, tag, layer and component values; what you do not change follows the prefab, and the
+arrow next to a component goes back to it. What is inside an instance can only be changed in the prefab. **Unpack** makes ordinary
+objects of an instance. A prefab may contain others, but not itself.
+
+```ts
+const enemy = await this.game.instantiate('Enemy', { position: new Vector3(0, 0, 5) }); // also quaternion, parent
+this.game.remove(enemy);
+```
+
+## Sounds
+
+Import `.mp3`, `.ogg` or `.wav` files, and drag one onto an object to give it an **Audio Source**. *3D sound* gets quieter with the
+distance and is silent at *Range*; switch it off for music. Browsers keep a page silent until the player clicks or presses a key.
+
+```ts
+const sound = this.game.audio(this.object)!;   // play(), pause(), stop(), volume, pitch, playing
+this.game.playSound('/models/sounds/hit.wav', { position: this.object.position, volume: 0.5 }); // once
+this.game.volume = 0.8;                        // of everything
+```
+
+## UI
+
+**Object → UI** makes a *Text*, *Button*, *Input*, *Image*, *Bar* (health, loading) or *Panel*. It goes on a **Canvas**, which is made with the first one.
+Drag it in the scene, or set its place in the Inspector: *Anchor* is the side of the canvas it keeps to, X goes right and Y goes down
+from there. A width or height of 0 fits the text.
+
+A canvas in *Screen* space covers the screen. *Short side* is how many units the shorter side of any screen counts, so the layout grows and shrinks with it.
+One in *World* space stays at the place of its object. With several, the one with the higher *Order* is in front. Hide a canvas to hide all that is on it.
+
+- **Create inside** a Panel puts elements in it. *Arrange* lines them up in a column or row, as in a menu; *Free* leaves them where you drag them.
+  The anchor *Stretch* fills the whole canvas or panel.
+- *Go to scene* of a Button opens that scene, without a script.
+- An *Input* is for typing: a name, a chat. *Password* shows dots. A script on it hears `onInput(text)` and, on Enter, `onSubmit(text)`. From
+  elsewhere, `this.game.ui(object)` has `text`, `focus()`, `blur()` and `focused`. The keys do not reach the game while the player types.
+- **Create inside → UI → Bar** on an enemy makes a health bar: its canvas is in the world. Move the canvas above the head.
+- Panels with a background keep clicks away from the game; other elements let them through, except buttons.
+
+```ts
+const score = this.game.ui(this.game.find('Canvas/Score')!)!;  // text, value, image, disabled, element (the HTML element)
+score.text = `Score: ${points}`;
+this.game.find('Canvas/Game over')!.visible = true;     // hides and shows an element and all in it
+
+onClick() { this.game.timeScale = 0; }                  // in a script on a Button. 0 pauses the game, 1 goes on
+```
+
+While paused `update(dt)` still runs, with a `dt` of 0. After `captureMouse()`, call `this.input.releaseMouse()` to let the player use a menu.
+
+## Animation
+
+A `.glb` model brings its animations along. Add an **Animator** to it and press **Edit states**:
+
+- A *state* plays one clip, or a *blend* of clips by a number: idle at 0, walk at 2, run at 5.
+- A *transition* is an arrow; drag it from one state to another. It happens when all its conditions hold, after the clip has
+  played once if you say so, or both. The two states mix for a moment. *Any state* suits things like being hit.
+- *Parameters* are what conditions and blends read. A *trigger* is on until a transition uses it.
+
+Scripts only set parameters:
+
+```ts
+update() {
+  const animator = this.game.animator(this.object)!;
+  animator.set('speed', this.input.key('KeyW') ? 5 : 0);
+  if (this.input.pressed('Space')) animator.trigger('jump');
+}
+```
+
+`animator.state` is the name of the state, and `animator.play('Die')` goes to one without a transition. The states are part of the
+component; make a prefab to use them on many characters. There are no animation events, layers or root motion yet.
+
+## Playing together
+
+**Object → Network Manager** turns a game into one for several players, on [Colyseus](https://colyseus.io). It is client–server: the server
+decides, and a player only asks. Players of the same project meet in a room. The editor starts the server.
+
+To try it, press the button with the person and the plus beside Play: the game starts here and in a second window, without a build. A window
+that is hidden stands still, so put them side by side. The server reads the saved files, so shared objects start where the saved scene has them.
+
+| Component | What it does |
+| --- | --- |
+| Network Manager | *Server* (empty: port 2567 where the game comes from), *Join on start*, *Max players*, *Player prefab* made for each player where the manager is, *Max speed*, *View distance*, *Login needed* |
+| Network Object | shares the object. *Scripts for owner only* lets a single player script work unchanged |
+| Network Transform | position, rotation and scale follow the owner |
+| Network Animator | states and parameters of the Animators of the object follow the owner |
+
+**Who may do what**
+
+- A player moves their own object, at most at *Max speed* (falling is not counted), and may catch up on two seconds after the network stood
+  still. Too fast, and the server puts them back. To move a player at once, such as a respawn, a server script calls `setPosition`.
+- Players start at the Network Manager with its *Player prefab*. The server knows both, and the shared objects of a scene, from the project.
+- Everything shared (`this.sync`, `net.vars`), other objects and scenes belong to the server. Online, a client cannot set them.
+- With *View distance* above 0, a player only gets the spawned objects near their own.
+
+A server does not need code of your own to let players walk around together. Anything they share or do to each other does.
+
+**Server scripts** are classes in the `server` folder of the project, one instance per room. They never reach the player's browser.
+
+```ts
+// server/Match.ts
+import { ServerScript, type ServerPlayer } from 'creeper';
+
+export default class Match extends ServerScript {
+  static maxSpeed = 8;                       // overrules the Network Manager; also viewDistance, maxPlayers
+  static limits = { hit: 3 };                // calls a second; 20 for other methods
+  // static login = true;                    // only players who logged in
+
+  onStart() { this.vars.round = 1; }
+
+  // a player calls: this.game.net.call('hit', this.game.net.idOf(target))
+  hit(player: ServerPlayer, id: string) {
+    const me = this.objectOf(player);
+    const target = this.object(id);
+    if (!me || !target || Math.abs(me.position.x - target.position.x) > 3) return;   // never trust what you are told
+    target.vars.hp = (target.vars.hp ?? 100) - 10;
+    this.send('hurt', { by: player.name }, target.owner);
+  }
+}
+```
+
+A server script has `vars`, `store`, `players`, `objects`, `object(id)`, `objectOf(player)`, `spawn(prefab, x, y, z, owner?)`, `send`, `kick`,
+`lock`, `loadScene`, and hears `onStart`, `onJoin`, `onLeave`, `update(dt)` and `allowSpawn`. **Every other public method you add can be called by any
+player**, so check the arguments, or start the name with `_` to keep it private. A new room takes your latest code.
+
+**Characters without a player.** The server moves an object with `setPosition(x, y, z)`, turns it with `setRotation(x, y, z)` (radians) and, with a
+Network Animator on the prefab, animates it: `animator.set('speed', 2)` for a parameter, `animator.play('Attack')` for a state, each time from its
+start. On a player's own object the same calls reach the player, whose scripts may change it again.
+
+**Logging in.** A game makes its own form, from UI of the type *Input*:
+
+```ts
+const { net } = this.game;
+const problem = await net.signUp(name, password);   // or net.logIn; '' when it worked
+if (problem) label.text = problem;                  // wrong, taken, bad name, weak password, wait, unreachable
+else await net.connect();
+```
+
+The browser remembers the login for 30 days; `net.account` is the name, and `net.logOut()` ends it. With *Login needed* on the Network Manager a
+guest is not let in, and `onConnection` says `login`: show the form then. An account plays in one place at a time: joining again ends the
+first with `elsewhere`. The second window of the editor logs in on its own. There is no way yet to change a forgotten password.
+
+**Remembering.** In a server script, `player.data` is what the server knows of a player. For one who logged in it is there again next time:
+
+```ts
+async onJoin(player: ServerPlayer) {
+  player.data.gold ??= 100;                                        // nobody else sees it
+  this.objectOf(player);                                           // null here: their object comes a moment later
+  this.vars.visits = await this.store.change('visits', (n = 0) => n + 1);   // for the whole game: get, set, change
+}
+```
+
+It is saved every 10 seconds, when the player leaves and when the server stops. For a guest it goes when they leave; `player.account` is
+empty then. In the editor all of this is in `.creeper/data` of the project; delete that folder to start again.
+
+**A backend of your own.** The above is for games without one. Otherwise a server script says how to reach yours, and Creeper calls it at the
+right time. Any of the three may be left out; what is missing stays on this server.
+
+```ts
+// server/Backend.ts
+import { ServerScript, env } from 'creeper';
+
+async function ask(path: string, options: RequestInit = {}) {
+  const response = await fetch(`${env.API_URL}${path}`, {
+    ...options, headers: { Authorization: `Bearer ${env.API_KEY}`, 'Content-Type': 'application/json' },
+  });
+  if (!response.ok) throw new Error(`backend: ${response.status}`);
+  return response;
+}
+
+export default class Backend extends ServerScript {
+  static login = true;                                                 // no guests
+  static async auth(token: string) { return (await ask('/auth', { method: 'POST', body: JSON.stringify({ token }) })).json(); }   // { id, name }, or null
+  static async load(id: string) { return (await ask(`/players/${id}`)).json(); }                              // player.data
+  static save(id: string, data: object) { return ask(`/players/${id}`, { method: 'PUT', body: JSON.stringify(data) }); }
+}
+```
+
+The game logs in at your backend by itself and calls `net.connect({ token })`. A player is only let in once `auth` and `load` answered, within 8
+seconds each. `save` gets data that changed, every 10 seconds, when the player leaves and when the server stops; let it throw when it fails, and
+it is tried again.
+
+`env` has the variables of the machine and of a `.env` file in the project folder, or beside `server.mjs` on the released server. So moving to
+another backend is another `.env`. Keep that file out of git. It is not part of a build, and `env` is empty in scripts of the player.
+
+**In the game**, `this.game.net` has `connect({ how: 'quick' | 'create' | 'code', code, name, private })`, `leave`, `rooms()`, `code` (to invite),
+`players`, `vars`, `call`, `on(type, …)`, `idOf(object)`, `owner` and `isOwner`. Scripts have `isOwner` and `sync`, and hear `onNetworkSpawn`,
+`onOwnerChanged`, `onSync`, `onPlayerJoin` and `onPlayerLeave`. Offline, `sync` and `vars` can be set as usual.
+
+`onConnection(status, reason)` tells how the connection is: `connecting`, `online`, `reconnecting` (the room waits 15 seconds) or `offline`
+because of `left`, `kicked`, `lost`, `full`, `not found`, `refused`, `unreachable`, `login` or `elsewhere`. `net.status` and `net.reason` are the same.
+
+Others are shown a moment late, *Delay* of the Network Transform, so that they move evenly although messages do not come evenly.
+
+**Limits.** The server has no physics and no 3D world: it does not check walls, and a shared Rigidbody that no player owns does not move by
+itself. There is no prediction or lag compensation. Only the object with the Network Transform is moved, not its children.
+
+**Releasing.** The built game is static files; the server is a program. **Build** also writes it to `dist-server`: copy `server.mjs` to a machine
+with Node.js 20.12 or newer and run `node server.mjs`. `PORT` changes the port (2567) and `DATA` the folder it keeps players in (`data` beside it): **back
+that folder up**, and run one server for it. Put the address in *Server* before you build. A game on `https` needs `wss`, so put the server behind
+a proxy with a certificate; passwords must not travel without one. `bun run server path/to/project` does the same from the project itself.
+
 ## Scripts
 
 Select an object, then **Add component** and type a name to find a script or make a new one. Creeper creates `Name.ts` in the project's `scripts`
@@ -122,7 +332,7 @@ Rules:
 - An object has at most one script of each type.
 - `start()` runs once before the first `update(dt)`, `destroy()` at the end. A disabled script does not run.
 - `this.object` is the three.js object. `this.game` has `find('Town/House')`, `findByTag`, `getScript`,
-  `addScript`, `loadModel`, `remove`, `camera` and `time`. `this.input` has `key`, `pressed`, `axis`,
+  `addScript`, `loadModel`, `instantiate`, `remove`, `loadScene`, `camera` and `time`. `this.input` has `key`, `pressed`, `axis`,
   `button`, `clicked`, `pointer` and `movement`. After `this.input.captureMouse()` a click on the game hides the mouse
   and `movement` keeps counting, for looking around; `Esc` gives the mouse back.
 
@@ -131,7 +341,16 @@ playing. One that fails while running is switched off, and the Console names it.
 Console too; the same message in a row is one line with a count. Saving compiles but does not
 check types; your code editor or `tsc` does.
 
-There is no multiplayer yet.
+`this.game.loadScene('level2')` goes to another scene. Every object and script of the old one is destroyed; keep what must
+stay, such as the score, in `this.game.shared`.
+
+## Build
+
+**Build** (`Ctrl`+`B`) puts the whole game in the project's `dist` folder: a page, the scripts, and all scenes, prefabs and assets.
+Upload that folder to any web host. It needs no settings there and also works in a subfolder. Opening `index.html` as a file does not
+work, because browsers refuse that; **Play it** after the build shows the game on this computer. Creeper only replaces a `dist` folder it made itself.
+
+To make the page yourself instead, see [In the game](#in-the-game).
 
 ## Physics
 
@@ -179,14 +398,22 @@ import { createGame, scriptsFrom } from 'creeper';
 const game = await createGame(await (await fetch('/scenes/main.scene.json')).json(), {
   camera,
   scripts: scriptsFrom(import.meta.glob('./scripts/[A-Z]*.ts', { eager: true })),
-  loadModel: async (url) => (await gltfLoader.loadAsync(url)).scene, // a new instance every time
+  loadModel: async (url) => { // a new instance every time
+    const { scene, animations } = await gltfLoader.loadAsync(url);
+    return Object.assign(scene, { animations }); // for Animators
+  },
+  // Only for prefabs and game.loadScene:
+  prefabs: { Enemy: await (await fetch('/prefabs/Enemy.prefab.json')).json() },
+  loadScene: async (name) => (await fetch(`/scenes/${name}.scene.json`)).json(),
 });
 game.input.listen(renderer.domElement);
 scene.add(game.root); // the game adds the sky, and lights when game.lit is false
 // every frame: game.update(dt); renderer.render(scene, camera);
 ```
 
-Set `renderer.shadowMap.enabled = true` for shadows. Pictures load from the URL in the scene file; pass `loadTexture` to change that.
+Set `renderer.shadowMap.enabled = true` for shadows. Pictures load from the URL in the scene file; pass `loadTexture` to change that, and `loadSound` for sounds.
+The UI goes in the page; pass `screen`, an element with a position around the canvas, to keep it inside that.
+`onScene` is called after `game.loadScene`, to change the sky.
 Models compressed with Draco need a `DRACOLoader` on the `gltfLoader`.
 
 ## Structure
@@ -197,7 +424,8 @@ src/application/     Editor: every action, undo history, and the ports it needs
 src/infrastructure/  Those ports: three.js viewport, HTTP client, scene file format
 src/ui/              React panels. Calls Editor and shows its state
 src/main.tsx         Connects the parts
-server/              Reads and writes the game's files, compiles scripts (runs inside Vite)
+server/              Reads and writes the game's files, compiles scripts, builds games (runs inside Vite)
+player/              The page of a built game
 template/            Copied for a new project
 runtime/             Runs scenes and scripts, in the editor and in games. Needs three.js, and Rapier for physics
 ```
@@ -227,13 +455,13 @@ Imports point inwards only: `ui` and `infrastructure` → `application` → `dom
 | Double-click a model | Edit the part under the cursor |
 | `Q` `W` `E` `R` | Select, move, rotate, scale |
 | `X`, `G` | World/local axes, snap |
-| `Ctrl`+`P` | Play / Stop |
+| `Ctrl`+`P`, `Ctrl`+`B` | Play / Stop, build the game |
 | `F`, `End` | Focus, drop to ground |
 | `Ctrl`+`S` `Z` `Shift+Z` `C` `V` `D` `A` `G` | Save, undo, redo, copy, paste, duplicate, select all, group |
 | Drag the letter of a number field | Change the value; `Shift` is faster, `Alt` slower |
 
-The **Statistics** window in the corner of the scene has the numbers of Unity's. Point at a line to see what it
-means; click the window to keep only the speed. It says *Idle* when nothing moves, because Creeper then draws
+Click the speed in the corner of the scene for the **Statistics** window, with the numbers of Unity's. Point at a line to see what it
+means; click the window to close it. It says *Idle* when nothing moves, because Creeper then draws
 nothing. Browsers do not tell the DSP and stream load of sound, nor the time of the graphics card.
 
 Drag a panel's tab to dock it elsewhere. **View → Reset layout** restores the default.

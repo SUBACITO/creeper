@@ -13,6 +13,8 @@ interface DialogRequest {
   readonly choices: readonly Choice<string>[];
   /** Shows a text field with this label. */
   readonly input?: string;
+  /** What the text field starts with. */
+  readonly text?: string;
   readonly resolve: (value: string | null, text: string) => void;
 }
 
@@ -33,8 +35,8 @@ export async function ask<T extends string>(title: string, message: string, choi
   return (await open({ title, message, choices })).value as T | null;
 }
 
-export async function askText(title: string, message: string, label: string, confirm: string): Promise<string | null> {
-  const { value, text } = await open({ title, message, input: label, choices: [{ value: 'ok', label: confirm, style: 'primary' }] });
+export async function askText(title: string, message: string, label: string, confirm: string, initial = ''): Promise<string | null> {
+  const { value, text } = await open({ title, message, input: label, text: initial, choices: [{ value: 'ok', label: confirm, style: 'primary' }] });
   return value === null ? null : text.trim() || null;
 }
 
@@ -45,7 +47,7 @@ export function DialogHost() {
 
 function Dialog({ request }: { request: DialogRequest }) {
   const ref = useRef<HTMLDialogElement>(null);
-  const [text, setText] = useState('');
+  const [text, setText] = useState(request.text ?? '');
   useEffect(() => ref.current?.showModal(), []);
   const submit = (event: FormEvent) => {
     event.preventDefault();

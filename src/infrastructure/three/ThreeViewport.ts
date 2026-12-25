@@ -1,16 +1,19 @@
-import { CAMERA, Input, aimCamera, applyAmbient, createGame, enableShadows, type Game, type SceneData, type ScriptClass } from 'creeper';
+import { CAMERA, Input, aimCamera, animatedPart, applyAmbient, createGame, enableShadows, type Game, type NetTransport, type SceneData, type ScriptClass } from 'creeper';
 import {
-  Box3, Box3Helper, Color, DirectionalLight, GridHelper, Group, HemisphereLight, Matrix4, Object3D, Plane,
+  AudioLoader, Box3, Box3Helper, Color, DirectionalLight, GridHelper, Group, HemisphereLight, Matrix4, Object3D, Plane,
   Mesh, PerspectiveCamera, Raycaster, Scene, Timer, Vector2, Vector3, WebGLRenderer, type Intersection, type LineBasicMaterial, type Material,
 } from 'three';
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
 import { ViewHelper } from 'three/examples/jsm/helpers/ViewHelper.js';
 import type { Editor } from '../../application/editor';
 import type { EditorState } from '../../application/editorState';
-import type { Viewport, ViewportStats } from '../../application/ports';
+import type { PlayWorld, Viewport, ViewportStats } from '../../application/ports';
 import { Store } from '../../application/store';
+import type { JsonObject } from '../../domain/json';
+import { componentsOf, instanceIdOf } from '../../domain/prefab';
 import type { Project } from '../../domain/project';
-import { ancestorsOf, topmost, type EntityId, type SceneDocument } from '../../domain/scene';
+import { ancestorsOf, topmost, type Entity, type EntityId, type SceneDocument } from '../../domain/scene';
+import { UI_COMPONENT, isLaidOut } from '../../domain/ui';
 import { normalizeTransform, type Transform, type Vec3 } from '../../domain/transform';
 import { serializeScene } from '../format/sceneFormat';
 import { ConsoleCapture } from '../scripts/consoleCapture';
@@ -53,7 +56,7 @@ export class ThreeViewport implements Viewport {
   private readonly canvas = this.renderer.domElement;
   private readonly world = new Scene();
   private readonly sky = new Sky();
-  private readonly grid = new GridHelper(400, 80, 0x6b756d, 0x4a524c);
+  private readonly grid = new GridHelper(400, 80, 0x707070, 0x4e4e4e);
   private readonly outlines = new Group();
   /** For scenes without a light of their own. */
   private readonly sun = new DirectionalLight(0xffffff, 2.2);
@@ -72,8 +75,11 @@ export class ThreeViewport implements Viewport {
   private frameRequested = false;
   private mounted = false;
   private gridShown = true;
+  private uiShown = true;
   private game: Game | null = null;
   private playToken = 0;
+  /** Settings of the scene a running game went to. */
+  private surround: JsonObject | null = null;
   private capture: ConsoleCapture | null = null;
   private playMaterials: Map<Material, Material> | null = null;
 
@@ -81,6 +87,7 @@ export class ThreeViewport implements Viewport {
     private readonly editor: Editor,
     hrefOf: (assetUrl: string) => string | null,
     private readonly scriptsOf: () => Readonly<Record<string, ScriptClass>>,
+    private readonly net?: NetTransport,
   ) {
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     this.renderer.info.autoReset = false;
@@ -97,6 +104,7 @@ export class ThreeViewport implements Viewport {
       loadModel: (url) => this.models.instantiate(url),
       loadPreview,
       loadTexture: this.models.loadTexture,
+      hrefOf: this.models.hrefOf,
       onChange: () => this.onMirrorChange(),
       onError: (message) => editor.log('error', message),
     });
@@ -110,11 +118,12 @@ export class ThreeViewport implements Viewport {
     this.sun.position.set(40, 80, 30);
     this.grid.position.y = -0.01;
     Object.assign(this.grid.material, { transparent: true, opacity: 0.35, depthWrite: false });
-    this.world.background = new Color(0x2a2d2b);
+    this.world.background = new Color(0x2b2b2b);
     this.world.add(this.sky, this.grid, this.ambient, this.sun, this.mirror.root, this.pivot, this.outlines, this.gizmo.getHelper());
 
     this.bindGizmo();
     this.bindPointer();
+    this.bindUi();
     editor.store.subscribe(() => this.onState());
     this.onState();
   }
@@ -123,6 +132,7 @@ export class ThreeViewport implements Viewport {
 
   mount(container: HTMLElement): () => void {
     container.append(this.canvas);
+    if (this.mirror.overlay.root) container.append(this.mirror.overlay.root);
     this.mounted = true;
     const observer = new ResizeObserver(() => {
       const { clientWidth: width, clientHeight: height } = container;
@@ -138,7 +148,19 @@ export class ThreeViewport implements Viewport {
       observer.disconnect();
       this.mounted = false;
       this.canvas.remove();
+      this.mirror.overlay.root?.remove();
     };
+  }
+
+  setUiVisible(visible: boolean): void {
+    this.uiShown = visible;
+    this.showUi(!this.game);
+  }
+
+  private showUi(shown: boolean): void {
+    const { root } = this.mirror.overlay;
+    if (root) root.style.display = shown && this.uiShown ? 'block' : 'none';
+    this.invalidate();
   }
 
   setGridVisible(visible: boolean): void {
@@ -183,6 +205,7 @@ export class ThreeViewport implements Viewport {
     // The game does this for its own lights
     if (!this.game) this.mirror.lighting.update(this.rig.camera);
     this.renderer.render(this.world, this.rig.camera);
+    if (!this.game) this.mirror.overlay.update(this.rig.camera);
     const { width, height } = this.canvas;
     const { counter } = this;
     const next = {
@@ -205,7 +228,8 @@ export class ThreeViewport implements Viewport {
   private drawPreview(): void {
     const { scene, selection } = this.editor.state;
     const id = selection.at(-1);
-    const data = id !== undefined ? scene?.entities.get(id)?.components[CAMERA] : undefined;
+    const entity = id !== undefined ? scene?.entities.get(id) : undefined;
+    const data = entity && componentsOf(entity, this.editor.state.prefabs)[CAMERA];
     const object = data !== undefined && !this.game ? this.mirror.objectOf(id!) : null;
     if (!object) return;
     const hidden: Object3D[] = [this.grid, this.outlines, this.gizmo.getHelper()].filter((o) => o.visible);
@@ -225,7 +249,7 @@ export class ThreeViewport implements Viewport {
     this.mirror.lighting.update(preview);
     renderer.setScissorTest(true);
     renderer.setScissor(margin, margin, width + 2 * border, height + 2 * border);
-    renderer.setClearColor(0x7ee092);
+    renderer.setClearColor(0xffa31a);
     renderer.clear();
     renderer.setScissor(margin + border, margin + border, width, height);
     renderer.setViewport(margin + border, margin + border, width, height);
@@ -238,18 +262,36 @@ export class ThreeViewport implements Viewport {
 
   // --- Playing ---------------------------------------------------------------------------
 
-  async play(project: Project, scene: SceneDocument): Promise<boolean> {
+  async play(project: Project, scene: SceneDocument, { prefabs, loadScene }: PlayWorld): Promise<boolean> {
     this.stop();
     const token = ++this.playToken;
     const materials = new Map<Material, Material>();
     const capture = new ConsoleCapture((messages) => this.editor.logFromGame(messages));
     this.capture = capture;
-    const game = await createGame(serializeScene(scene) as unknown as SceneData, {
+    const write = (document: SceneDocument) => serializeScene(document) as unknown as SceneData;
+    const game = await createGame(write(scene), {
       camera: this.rig.camera,
       input: new Input(),
       scripts: this.scriptsOf(),
+      ...(this.net ? { net: this.net } : {}),
+      title: project.name,
+      scene: scene.name,
       loadModel: async (url) => ownMaterials(await this.models.instantiate(url), materials),
       loadTexture: this.models.loadTexture,
+      hrefOf: this.models.hrefOf,
+      screen: this.canvas.parentElement ?? undefined,
+      loadSound: async (url) => {
+        const href = this.models.hrefOf(url);
+        if (!href) throw new Error('file not found');
+        return new AudioLoader().loadAsync(href);
+      },
+      prefabs: Object.fromEntries([...prefabs].map(([name, prefab]) => [name, write(prefab)])),
+      loadScene: async (name) => write(await loadScene(name)),
+      onScene: (data) => {
+        this.surround = data as unknown as JsonObject;
+        this.sky.apply(project.settings.sky, this.surround.sky);
+        this.updateLight();
+      },
       build: (type) => (project.previews[type] ? loadPreview(project, type) : null),
       onError: (message, error) => {
         capture.nativeError(message, error);
@@ -278,6 +320,10 @@ export class ThreeViewport implements Viewport {
     const { game } = this;
     this.game = null;
     game?.destroy();
+    if (this.surround) {
+      this.surround = null;
+      this.sky.apply(this.editor.state.project?.settings.sky, this.editor.state.scene?.settings.sky);
+    }
     this.capture?.stop();
     this.capture = null;
     this.audio.stop();
@@ -293,6 +339,7 @@ export class ThreeViewport implements Viewport {
   /** The scene being edited and its helpers make way for the running copy. */
   private showAuthoring(shown: boolean): void {
     this.mirror.root.visible = shown;
+    this.showUi(shown);
     this.outlines.visible = shown;
     this.grid.visible = shown && this.gridShown;
     if (!shown) this.gizmo.detach();
@@ -304,7 +351,7 @@ export class ThreeViewport implements Viewport {
     const lit = this.game ? this.game.lit : this.mirror.lighting.any;
     this.sun.visible = !lit;
     this.ambient.visible = !(this.game && lit);
-    applyAmbient(this.ambient, this.editor.state.scene?.settings.lighting);
+    applyAmbient(this.ambient, (this.surround ?? this.editor.state.scene?.settings)?.lighting);
   }
 
   // --- Following the editor state ------------------------------------------------------
@@ -313,9 +360,9 @@ export class ThreeViewport implements Viewport {
     const { state } = this.editor;
     const { last } = this;
     this.last = state;
-    if (state.scene !== last?.scene || state.project !== last?.project) {
-      if (state.scene && state.scene.name !== last?.scene?.name) this.frameScene = state.scene.name;
-      this.mirror.sync(state.project, state.scene);
+    if (state.scene !== last?.scene || state.project !== last?.project || state.prefabs !== last?.prefabs) {
+      if (state.scene && (state.scene.name !== last?.scene?.name || state.scene.prefab !== last?.scene?.prefab)) this.frameScene = state.scene.name;
+      this.mirror.sync(state.project, state.scene, state.prefabs);
       this.sky.apply(state.project?.settings.sky, state.scene?.settings.sky);
       this.updateLight();
     }
@@ -362,10 +409,12 @@ export class ThreeViewport implements Viewport {
     }
     for (const id of selection.slice(-MAX_OUTLINES)) {
       const bounds = this.mirror.boundsOf(id);
-      if (!bounds.isEmpty()) this.outlines.add(new Box3Helper(bounds, new Color(id === selection.at(-1) ? 0x7ee092 : 0x4d8f5b)));
+      if (!bounds.isEmpty()) this.outlines.add(new Box3Helper(bounds, new Color(id === selection.at(-1) ? 0xffa31a : 0xb87614)));
     }
     if (this.drag) return;
-    const primary = selection.length ? this.mirror.objectOf(selection.at(-1)!) : null;
+    const { scene, prefabs } = this.editor.state;
+    const entity = scene?.entities.get(selection.at(-1) ?? '');
+    const primary = entity && !isLaidOut(componentsOf(entity, prefabs)) ? this.mirror.objectOf(entity.id) : null;
     if (!primary || tool === 'select') {
       this.gizmo.detach();
       return;
@@ -458,6 +507,54 @@ export class ThreeViewport implements Viewport {
     this.canvas.addEventListener('dblclick', (e) => { if (!this.game) this.doubleClick(e); });
   }
 
+  /** Click the UI of the scene to select it, and drag it to another place. */
+  private bindUi(): void {
+    const { overlay } = this.mirror;
+    let gesture = 0;
+    overlay.root?.addEventListener('pointerdown', (down) => {
+      const element = down.button === 0 ? overlay.from(down.target) : null;
+      const inner = element && this.mirror.entityOf(element.object);
+      const entity = element && this.entityOf(element.object);
+      if (!element?.node || !inner || !entity) return;
+      down.preventDefault();
+      this.canvas.focus({ preventScroll: true });
+      if (down.ctrlKey || down.metaKey || down.shiftKey) return this.editor.toggleSelected(entity.id);
+      this.editor.select([entity.id]);
+      // What a panel arranges, and what is inside a prefab, has no place of its own
+      if (element.placement === 'row' || inner.id !== entity.id) return;
+
+      const { node, values: { x, y } } = element;
+      const scale = overlay.scaleOf(element);
+      const mergeKey = `ui-drag-${++gesture}`;
+      const listening = new AbortController();
+      const { signal } = listening;
+      const step = this.editor.state.snap ? 10 : 1;
+      const to = (from: number, moved: number) => (Math.abs(moved) < 0.5 ? from : Math.round((from + moved) / step) * step);
+      const offset = (event: PointerEvent) => [
+        to(x, (event.clientX - down.clientX) / scale) - x, to(y, (event.clientY - down.clientY) / scale) - y,
+      ] as const;
+      const moved = (event: PointerEvent) => Math.hypot(event.clientX - down.clientX, event.clientY - down.clientY) > CLICK_DISTANCE;
+      let dragging = false;
+      const end = () => {
+        listening.abort();
+        node.style.translate = 'none';
+      };
+      window.addEventListener('pointermove', (event) => {
+        dragging ||= moved(event);
+        const [dx, dy] = offset(event);
+        if (dragging) node.style.translate = `${dx}px ${dy}px`;
+      }, { signal });
+      window.addEventListener('pointerup', (event) => {
+        end();
+        if (!dragging) return;
+        const [dx, dy] = offset(event);
+        this.editor.setComponentField(UI_COMPONENT, 'x', x + dx, mergeKey);
+        this.editor.setComponentField(UI_COMPONENT, 'y', y + dy, mergeKey);
+      }, { signal });
+      window.addEventListener('pointercancel', end, { signal });
+    });
+  }
+
   private aim(clientX: number, clientY: number): void {
     const rect = this.canvas.getBoundingClientRect();
     this.raycaster.setFromCamera(new Vector2(
@@ -473,10 +570,16 @@ export class ThreeViewport implements Viewport {
     };
     return this.raycaster.intersectObject(this.mirror.root, true).find(({ object }) => {
       if (!shown(object) || !accept(object)) return false;
-      const entity = this.mirror.entityOf(object);
+      const entity = this.entityOf(object);
       const { scene } = this.editor.state;
       return entity && scene && [entity, ...ancestorsOf(scene, entity.id)].every((e) => e.layer !== UNPICKABLE_LAYER);
     });
+  }
+
+  /** The object of the scene a three.js object is part of; for the content of a prefab, its instance. */
+  private entityOf(object: Object3D): Entity | null {
+    const entity = this.mirror.entityOf(object);
+    return entity && (this.editor.state.scene?.entities.get(instanceIdOf(entity.id)) ?? null);
   }
 
   private click(event: PointerEvent): void {
@@ -484,7 +587,7 @@ export class ThreeViewport implements Viewport {
     const hit = this.hits();
     const additive = event.ctrlKey || event.metaKey || event.shiftKey;
     const { scene, selection } = this.editor.state;
-    let entity = hit ? this.mirror.entityOf(hit.object) : null;
+    let entity = hit ? this.entityOf(hit.object) : null;
     if (!entity || !scene) {
       if (!additive) this.editor.select([]);
       return;
@@ -503,7 +606,7 @@ export class ThreeViewport implements Viewport {
   private doubleClick(event: MouseEvent): void {
     this.aim(event.clientX, event.clientY);
     const hit = this.hits((object) => !isHelper(object));
-    const entity = hit && this.mirror.entityOf(hit.object);
+    const entity = hit && this.entityOf(hit.object);
     if (!hit || !entity) return;
     if (entity.kind !== 'model') return this.editor.select([entity.id]);
     const model = this.mirror.objectOf(entity.id)!;
@@ -517,7 +620,7 @@ export class ThreeViewport implements Viewport {
   entityAt(clientX: number, clientY: number): EntityId | null {
     this.aim(clientX, clientY);
     const hit = this.hits((object) => !isHelper(object));
-    return hit ? this.mirror.entityOf(hit.object)?.id ?? null : null;
+    return hit ? this.entityOf(hit.object)?.id ?? null : null;
   }
 
   pointAt(clientX: number, clientY: number): Vec3 {
@@ -589,6 +692,32 @@ export class ThreeViewport implements Viewport {
   async modelBase(assetUrl: string): Promise<number> {
     const bounds = new Box3().setFromObject(await this.models.instantiate(assetUrl));
     return bounds.isEmpty() ? 0 : bounds.min.y;
+  }
+
+  clipsOf(id: EntityId): readonly string[] {
+    const object = this.mirror.objectOf(id);
+    const model = object && animatedPart(object);
+    return model ? [...new Set(model.animations.map((clip) => clip.name))] : [];
+  }
+
+  listen(assetUrl: string, onEnd: () => void): () => void {
+    const href = this.models.hrefOf(assetUrl);
+    if (!href) {
+      onEnd();
+      return () => {};
+    }
+    const audio = new Audio(href);
+    const stop = () => {
+      audio.pause();
+      onEnd();
+    };
+    audio.addEventListener('ended', onEnd, { once: true });
+    audio.play().catch((error: unknown) => {
+      // Stopping before it began is not a mistake
+      if (!(error instanceof DOMException && error.name === 'AbortError')) this.editor.log('error', `Could not play ${assetUrl}`);
+      onEnd();
+    });
+    return stop;
   }
 
   nodeTransform(modelId: EntityId, nodePath: readonly string[]): Transform | null {

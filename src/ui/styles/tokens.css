@@ -1,24 +1,35 @@
 :root {
-  --bg: #161917;
-  --surface: #1e2220;
-  --raised: #282d2a;
-  --hover: #313733;
-  --line: #0f1110;
-  --line-soft: #333a36;
-  --text: #dfe5e0;
-  --muted: #929d95;
-  --accent: #5fbf72;
-  --accent-soft: #28442e;
-  --danger: #ee7b70;
-  --warning: #e3b457;
-  --axis-x: #f07a72;
-  --axis-y: #86cc6f;
-  --axis-z: #71a7f2;
+  --bg: #151515;
+  --header: #2f2f2f;
+  --surface: #242424;
+  --recessed: #1a1a1a;
+  --field: #0f0f0f;
+  --raised: #383838;
+  --hover: #4a4a4a;
+  --row-hover: #303030;
+  --line: #121212;
+  --line-soft: #434343;
+  --text: #d6d6d6;
+  --strong: #ffffff;
+  --muted: #9a9a9a;
+  --accent: #26a0ff;
+  --accent-fill: #0070e0;
+  --accent-fill-hover: #0e86ff;
+  --accent-soft: #0b4680;
+  --folder: #c39a62;
+  --success: #5fd068;
+  --danger: #ff7a6e;
+  --warning: #ffb83d;
+  --axis-x: #e0402f;
+  --axis-y: #6fb52c;
+  --axis-z: #2d7fe0;
   --radius: 4px;
-  --shadow: 0 8px 28px rgb(0 0 0 / 45%);
+  --shadow: 0 8px 24px rgb(0 0 0 / 55%);
   color-scheme: dark;
-  accent-color: var(--accent);
-  font: 12px/1.4 'Segoe UI', system-ui, sans-serif;
+  accent-color: var(--accent-fill);
+  scrollbar-color: #575757 transparent;
+  scrollbar-width: thin;
+  font: 12px/1.4 Roboto, 'Segoe UI', system-ui, sans-serif;
 }
 
 .dock-theme {
@@ -30,14 +41,14 @@
   --dv-inactivegroup-visiblepanel-tab-background-color: var(--surface);
   --dv-activegroup-hiddenpanel-tab-background-color: var(--bg);
   --dv-inactivegroup-hiddenpanel-tab-background-color: var(--bg);
-  --dv-activegroup-visiblepanel-tab-color: var(--text);
+  --dv-activegroup-visiblepanel-tab-color: var(--strong);
   --dv-inactivegroup-visiblepanel-tab-color: var(--text);
   --dv-activegroup-hiddenpanel-tab-color: var(--muted);
   --dv-inactivegroup-hiddenpanel-tab-color: var(--muted);
   --dv-tab-divider-color: transparent;
   --dv-separator-border: var(--line);
-  --dv-active-sash-color: var(--accent);
+  --dv-active-sash-color: var(--accent-fill);
   --dv-active-sash-transition-delay: 0.1s;
-  --dv-drag-over-background-color: rgb(95 191 114 / 18%);
+  --dv-drag-over-background-color: rgb(0 112 224 / 25%);
   --dv-icon-hover-background-color: var(--hover);
 }

@@ -14,6 +14,7 @@ const fieldSchema = z.discriminatedUnion('type', [
   z.strictObject({ ...base, type: z.literal('vec3'), default: z.tuple([z.number(), z.number(), z.number()]), min: z.number().optional(), step: z.number().optional() }),
   z.strictObject({ ...base, type: z.literal('text'), default: z.string() }),
   z.strictObject({ ...base, type: z.literal('image'), default: z.string() }),
+  z.strictObject({ ...base, type: z.literal('sound'), default: z.string() }),
   z.strictObject({ ...base, type: z.literal('color'), default: z.string().regex(/^#[0-9a-f]{6}$/i) }),
   z.strictObject({ ...base, type: z.literal('select'), default: z.string(), options: z.array(z.string()).min(1) }),
 ]);
@@ -24,6 +25,9 @@ const configSchema = z.strictObject({
   /** Folders are relative to the config file. */
   scenesDir: z.string().default('scenes'),
   sceneSuffix: z.string().default('.scene.json'),
+  prefabsDir: z.string().default('prefabs'),
+  /** The scene a built game begins with. */
+  startScene: z.string().optional(),
   assets: z.strictObject({
     dir: z.string(),
     /** How scene files spell the folder, e.g. `/models`. */
@@ -45,6 +49,8 @@ export interface ProjectFolder {
   readonly root: string;
   readonly scenesDir: string;
   readonly sceneSuffix: string;
+  readonly prefabsDir: string;
+  readonly startScene: string | null;
   readonly assetsDir: string;
   readonly assetsUrl: string;
   readonly importDir: string;
@@ -72,6 +78,8 @@ export async function loadProject(id: string, root: string): Promise<ProjectFold
     root,
     scenesDir: path.resolve(root, config.scenesDir),
     sceneSuffix: config.sceneSuffix,
+    prefabsDir: path.resolve(root, config.prefabsDir),
+    startScene: config.startScene ?? null,
     assetsDir: path.resolve(root, config.assets.dir),
     assetsUrl: config.assets.url,
     importDir: config.assets.importDir,

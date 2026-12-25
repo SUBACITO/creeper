@@ -1,4 +1,8 @@
-export { createGame, scriptsFrom, type Game, type GameOptions, type SceneData } from './game';
+export { createGame, scriptsFrom, type Game, type GameOptions, type SceneData, type SceneEntry, type SpawnOptions } from './game';
+export { ANIMATOR, animatedPart, type Animator } from './animator';
+export { AUDIO_SOURCE, type LoadSound, type PlayOptions, type Sound } from './audio';
+export { CANVAS, CANVAS_DEFAULTS, Overlay, UI, UI_DEFAULTS, readUi, styleOf, type UiElement } from './ui';
+export { expandPrefabs, type Prefabs } from './prefab';
 export { CAMERA, aimCamera } from './camera';
 export { Input } from './input';
 export { LIGHT, Lighting, applyAmbient, enableShadows } from './lights';
@@ -6,3 +10,6 @@ export { MATERIAL, Painter, type LoadTexture, type Painting } from './materials'
 export { SHAPE, createShape, shapeNames, updateShape } from './shapes';
 export { FIXED_STEP, type Body, type Character, type Physics, type RayHit } from './physics';
 export { Script, type FieldHint, type ScriptClass } from './script';
+export { NETWORK_ANIMATOR, NETWORK_MANAGER, NETWORK_MANAGER_DEFAULTS, NETWORK_OBJECT, NETWORK_OBJECT_DEFAULTS, NETWORK_TRANSFORM, NETWORK_TRANSFORM_DEFAULTS, Net, NetError } from './net';
+export type { ConnectOptions, LoginProblem, NetJoin, NetLink, NetPlayer, NetReason, NetRoomInfo, NetState, NetStatus, NetTransport } from './net';
+export { ServerScript, env, type ServerClass, type ServerAnimator, type ServerObject, type ServerPlayer, type ServerStore } from './server';

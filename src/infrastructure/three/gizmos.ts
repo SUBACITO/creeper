@@ -10,8 +10,8 @@ const boxEdges = new EdgesGeometry(new BoxGeometry(1, 1, 1));
 const capsule: BufferGeometry = new EdgesGeometry(new CapsuleGeometry(0.4, 1, 2, 8));
 const ball: BufferGeometry = new EdgesGeometry(new SphereGeometry(1, 12, 8), 1);
 const arrow = new ConeGeometry(0.18, 0.5, 8).rotateX(-Math.PI / 2).translate(0, 0.9, -0.75);
-const lineMaterial = new LineBasicMaterial({ color: 0x5fbf72, depthTest: false, transparent: true });
-const markerMaterial = new MeshBasicMaterial({ color: 0x5fbf72 });
+const lineMaterial = new LineBasicMaterial({ color: 0x26a0ff, depthTest: false, transparent: true });
+const markerMaterial = new MeshBasicMaterial({ color: 0x26a0ff });
 
 const cameraBody = new BoxGeometry(0.3, 0.3, 0.45).translate(0, 0, 0.225);
 

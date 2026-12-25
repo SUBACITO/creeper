@@ -1,3 +1,5 @@
 .creeper/
 node_modules/
 dist/
+dist-server/
+.env

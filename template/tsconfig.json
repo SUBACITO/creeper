@@ -1,4 +1,4 @@
 {
   "extends": "./.creeper/tsconfig.json",
-  "include": ["scripts"]
+  "include": ["scripts", "server"]
 }

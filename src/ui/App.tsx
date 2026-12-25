@@ -3,8 +3,10 @@ import 'dockview-react/dist/styles/dockview.css';
 import { useEffect, useState } from 'react';
 import { useShortcuts } from './commands';
 import { DialogHost } from './dialogs';
-import { Dock } from './dock';
+import { Dock, showPanel } from './dock';
 import { Hub } from './Hub';
+import { setPanelOpener } from './openPanel';
+import { StatusBar } from './StatusBar';
 import { ServicesContext, useEditorState, type Services } from './services';
 import './styles/tokens.css';
 import './styles/app.css';
@@ -32,10 +34,12 @@ function Shell() {
 
 function Workspace() {
   const [dock, setDock] = useState<DockviewApi | null>(null);
+  useEffect(() => setPanelOpener(dock && ((id) => showPanel(dock, id))), [dock]);
   return (
     <>
       <TopBar dock={dock} />
       <Dock onReady={setDock} />
+      <StatusBar dock={dock} />
     </>
   );
 }

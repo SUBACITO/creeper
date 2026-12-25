@@ -1,6 +1,7 @@
 import { ChevronRight, Eye, EyeOff, Plus, Search } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react';
 import { ancestorsOf, canReparent, childrenOf, type Entity, type EntityId, type SceneDocument } from '../../domain/scene';
+import { editPrefab } from '../flows';
 import { createMenu } from '../createMenu';
 import { entityLook } from '../entityLook';
 import { Menu, type MenuItem } from '../components/Menu';
@@ -128,9 +129,11 @@ export function HierarchyPanel() {
     if (!entity) return setMenu({ x: event.clientX, y: event.clientY, items: [...createMenu(editor), '-', 'paste'] });
     if (!selected.has(entity.id)) editor.select([entity.id]);
     const locked = entity.kind === 'override';
+    const { prefab } = entity;
     setMenu({ x: event.clientX, y: event.clientY, items: [
       { label: 'Rename', disabled: locked, run: () => setRenaming(entity.id) },
-      { label: 'Create inside', disabled: locked, items: createMenu(editor, entity.id) },
+      { label: 'Create inside', disabled: locked || prefab !== null, items: createMenu(editor, entity.id) },
+      ...(prefab ? [{ label: `Open prefab ${prefab}`, run: () => void editPrefab(editor, prefab) }, 'unpackPrefab' as const] : ['createPrefab' as const]),
       'toRoot', '-', 'copy', 'paste', 'duplicate', '-', 'focus', 'remove',
     ] });
   };
@@ -142,7 +145,7 @@ export function HierarchyPanel() {
           <Search size={14} />
           <input aria-label="Search objects" placeholder="Search" value={filter} onChange={(e) => setFilter(e.target.value)} />
         </label>
-        <button type="button" className="icon-button" title="Create object" aria-label="Create object" aria-haspopup="menu" disabled={!scene}
+        <button type="button" className="icon-button create" title="Create object" aria-label="Create object" aria-haspopup="menu" disabled={!scene}
           onClick={(e) => {
             const rect = e.currentTarget.getBoundingClientRect();
             setMenu({ x: rect.left, y: rect.bottom + 2, items: createMenu(editor) });
@@ -151,9 +154,10 @@ export function HierarchyPanel() {
           <Plus size={16} />
         </button>
       </div>
+      <div className="tree-head" aria-hidden><Eye size={13} /><span>Name</span><span className="tree-type">Type</span></div>
       <div
         ref={list}
-        className={`tree ${dropTarget === 'root' ? 'drop' : ''}`}
+        className={`tree outliner ${dropTarget === 'root' ? 'drop' : ''}`}
         role="tree"
         aria-label="Scene objects"
         aria-multiselectable
@@ -167,7 +171,8 @@ export function HierarchyPanel() {
         onDrop={(e) => onDrop(e, null)}
       >
         {rows.map(({ entity, depth, hasChildren, open, hidden }) => {
-          const Icon = entityLook(entity).icon;
+          const look = entityLook(entity);
+          const Icon = look.icon;
           return (
             <div
               key={entity.id}
@@ -177,7 +182,7 @@ export function HierarchyPanel() {
               aria-expanded={hasChildren ? open : undefined}
               aria-level={depth + 1}
               className={`tree-row ${selected.has(entity.id) ? 'selected' : ''} ${hidden ? 'hidden-entity' : ''} ${dropTarget === entity.id ? 'drop' : ''}`}
-              style={{ paddingLeft: 4 + depth * 14 }}
+              style={{ paddingLeft: 4 }}
               draggable={renaming !== entity.id}
               onClick={(e) => onRowClick(e, entity.id)}
               onDoubleClick={() => editor.focusSelection()}
@@ -194,16 +199,27 @@ export function HierarchyPanel() {
             >
               <button
                 type="button"
+                className={`visibility ${entity.visible ? '' : 'off'}`}
+                tabIndex={-1}
+                title={entity.visible ? 'Hide' : 'Show'}
+                aria-label={entity.visible ? 'Hide' : 'Show'}
+                onClick={(e) => { e.stopPropagation(); editor.patch('Visibility', [entity.id], { visible: !entity.visible }); }}
+                onDoubleClick={(e) => e.stopPropagation()}
+              >
+                {entity.visible ? <Eye size={14} /> : <EyeOff size={14} />}
+              </button>
+              <button
+                type="button"
                 className={`twisty ${open ? 'open' : ''}`}
                 tabIndex={-1}
                 aria-label={open ? 'Collapse' : 'Expand'}
-                style={{ visibility: hasChildren ? 'visible' : 'hidden' }}
+                style={{ marginLeft: depth * 14, visibility: hasChildren ? 'visible' : 'hidden' }}
                 onClick={(e) => { e.stopPropagation(); setOpen(entity.id, !open); }}
                 onDoubleClick={(e) => e.stopPropagation()}
               >
                 <ChevronRight size={14} />
               </button>
-              <Icon size={14} className={`kind ${entity.kind}`} />
+              <Icon size={14} className={`kind ${entity.prefab ? 'prefab' : entity.kind}`} />
               {renaming === entity.id ? (
                 <input
                   className="rename"
@@ -220,22 +236,13 @@ export function HierarchyPanel() {
                   }}
                 />
               ) : <span className="tree-name">{entity.name}</span>}
-              <button
-                type="button"
-                className={`visibility ${entity.visible ? '' : 'off'}`}
-                tabIndex={-1}
-                title={entity.visible ? 'Hide' : 'Show'}
-                aria-label={entity.visible ? 'Hide' : 'Show'}
-                onClick={(e) => { e.stopPropagation(); editor.patch('Visibility', [entity.id], { visible: !entity.visible }); }}
-                onDoubleClick={(e) => e.stopPropagation()}
-              >
-                {entity.visible ? <Eye size={14} /> : <EyeOff size={14} />}
-              </button>
+              <span className="tree-type">{look.label}</span>
             </div>
           );
         })}
         {scene && rows.length === 0 && <p className="empty">{filter ? 'No object matches.' : 'This scene is empty. Create an object with +, or drag a model from Project into the viewport.'}</p>}
       </div>
+      {scene && <p className="tree-foot">{scene.entities.size} {scene.entities.size === 1 ? 'object' : 'objects'}{selection.length > 0 && ` (${selection.length} selected)`}</p>}
       {menu && <Menu {...menu} onClose={() => setMenu(null)} />}
     </div>
   );

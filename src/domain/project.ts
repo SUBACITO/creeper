@@ -46,7 +46,10 @@ export interface FolderListing {
 /** Pictures a browser and three.js can show. */
 export const isImage = (file: string): boolean => /\.(png|jpe?g|webp)$/i.test(file);
 
-/** A model or picture. */
+/** Sounds every browser can play. */
+export const isSound = (file: string): boolean => /\.(mp3|ogg|wav)$/i.test(file);
+
+/** A model, picture or sound. */
 export interface Asset {
   /** URL as the game and the scene files spell it, e.g. `/models/tree.glb`. */
   readonly url: string;
@@ -55,12 +58,25 @@ export interface Asset {
   readonly size: number;
 }
 
+/** A game that is ready to put on a web server. */
+export interface BuiltGame {
+  /** Folder on disk. */
+  readonly folder: string;
+  /** Where it can be tried on this computer. */
+  readonly url: string;
+  readonly size: number;
+  /** The scene it starts with. */
+  readonly scene: string;
+  /** Folder of its server, for a game that is played together. */
+  readonly server: string | null;
+}
+
 /** A file or folder of a project. */
 export interface ProjectEntry {
   /** Relative to the project, with `/`. */
   readonly path: string;
-  readonly kind: 'folder' | 'scene' | 'script' | 'model' | 'image' | 'file';
-  /** Name of the scene or script, or URL of the model or picture. */
+  readonly kind: 'folder' | 'scene' | 'prefab' | 'script' | 'model' | 'image' | 'sound' | 'file';
+  /** Name of the scene, prefab or script, or URL of the model, picture or sound. */
   readonly ref: string | null;
   readonly size: number;
 }
