@@ -1,13 +1,18 @@
-import { CodeXml, Maximize, RotateCcw, X } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { CodeXml, Maximize, Package, RotateCcw, X } from 'lucide-react';
 import { entityLook } from '../entityLook';
 import { AddComponent } from '../components/AddComponent';
 import { Vec3Field } from '../components/NumberField';
 import { SchemaFields } from '../components/SchemaFields';
+import { Section } from '../components/Section';
+import { editPrefab } from '../flows';
+import { openPanel } from '../openPanel';
 import { useEditorState, useServices } from '../services';
 import { isJsonObject } from '../../domain/json';
+import { ANIMATOR_COMPONENT } from '../../domain/animator';
+import { componentsOf } from '../../domain/prefab';
 import { hasSize } from '../../domain/schema';
 import { pathOf, type Entity, type EntityPatch } from '../../domain/scene';
+import { isLaidOut } from '../../domain/ui';
 import type { Transform } from '../../domain/transform';
 
 const TRANSFORM_ROWS = [
@@ -25,23 +30,15 @@ function shared<T>(entities: readonly Entity[], read: (entity: Entity) => T): T 
 export function InspectorPanel() {
   const scene = useEditorState((s) => s.scene);
   const selection = useEditorState((s) => s.selection);
+  const prefabs = useEditorState((s) => s.prefabs);
   const entities = selection.flatMap((id) => scene?.entities.get(id) ?? []);
   if (!scene || !entities.length) return <div className="panel"><p className="empty">Select an object to edit it.</p></div>;
   return (
     <div className="panel scroll">
       <Header entities={entities} path={entities.length === 1 ? pathOf(scene, entities[0]!.id) : null} />
-      <TransformSection entities={entities} />
+      {!entities.every((e) => isLaidOut(componentsOf(e, prefabs))) && <TransformSection entities={entities} />}
       <Components entities={entities} />
     </div>
-  );
-}
-
-function Section({ title, actions, children }: { title: ReactNode; actions?: ReactNode; children?: ReactNode }) {
-  return (
-    <section className="section">
-      <header><h3>{title}</h3>{actions}</header>
-      {children}
-    </section>
   );
 }
 
@@ -58,6 +55,7 @@ function Header({ entities, path }: { entities: readonly Entity[]; path: string 
   const { editor } = useServices();
   const project = useEditorState((s) => s.project)!;
   const single = entities.length === 1 ? entities[0]! : null;
+  const Icon = single && entityLook(single).icon;
   const ids = entities.map((e) => e.id);
   const patch = (label: string, change: EntityPatch) => editor.patch(label, ids, change);
   const choice = (key: 'tag' | 'layer', label: string, options: readonly string[]) => {
@@ -74,19 +72,29 @@ function Header({ entities, path }: { entities: readonly Entity[]; path: string 
     );
   };
   return (
-    <section className="section">
-      {single ? (
-        <input
-          key={`${single.id}:${single.name}`}
-          className="input name"
-          aria-label="Name"
-          defaultValue={single.name}
-          disabled={single.kind === 'override'}
-          onBlur={(e) => { if (e.target.value.trim()) editor.rename(single.id, e.target.value); else e.target.value = single.name; }}
-          onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
-        />
-      ) : <p className="multi">{entities.length} objects selected</p>}
+    <section className="object-header">
+      <div className="object-title">
+        {Icon && <Icon size={18} />}
+        {single ? (
+          <input
+            key={`${single.id}:${single.name}`}
+            className="input name"
+            aria-label="Name"
+            defaultValue={single.name}
+            disabled={single.kind === 'override'}
+            onBlur={(e) => { if (e.target.value.trim()) editor.rename(single.id, e.target.value); else e.target.value = single.name; }}
+            onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+          />
+        ) : <p className="multi">{entities.length} objects selected</p>}
+      </div>
       {single && <p className="path" title={path ?? ''}>{entityLook(single).label} · {single.assetUrl ?? path}</p>}
+      {single?.prefab && (
+        <div className="prefab-bar">
+          <Package size={15} /> <span title={single.prefab}>{single.prefab}</span>
+          <button type="button" className="button" onClick={() => void editPrefab(editor, single.prefab!)}>Open</button>
+          <button type="button" className="button" title="Make ordinary objects of it, which no longer follow the prefab" onClick={() => editor.unpackPrefabs([single.id])}>Unpack</button>
+        </div>
+      )}
       <div className="checks">
         <Checkbox label="Visible" value={shared(entities, (e) => e.visible)} onChange={(visible) => patch('Visibility', { visible })} />
         <Checkbox label="Static" value={shared(entities, (e) => e.isStatic)} onChange={(isStatic) => patch('Static', isStatic ? { isStatic } : { isStatic, staticSelfOnly: false })} />
@@ -106,6 +114,7 @@ function TransformSection({ entities }: { entities: readonly Entity[] }) {
   const read = (entity: Entity): Transform => live?.get(entity.id) ?? entity.transform;
   return (
     <Section
+      id="transform"
       title="Transform"
       actions={<button type="button" className="icon-button small" title="Reset transform" aria-label="Reset transform" onClick={() => editor.resetTransform()}><RotateCcw size={13} /></button>}
     >
@@ -126,25 +135,31 @@ function Components({ entities }: { entities: readonly Entity[] }) {
   const { editor } = useServices();
   const project = useEditorState((s) => s.project)!;
   const scripts = useEditorState((s) => s.scripts);
+  const prefabs = useEditorState((s) => s.prefabs);
   const primary = entities.at(-1)!;
-  const common = Object.keys(primary.components).filter((type) => entities.every((e) => type in e.components));
+  const components = componentsOf(primary, prefabs);
+  const common = Object.keys(components).filter((type) => entities.every((e) => type in componentsOf(e, prefabs)));
   const available = Object.entries(project.components).filter(([type]) => !common.includes(type));
   return (
     <>
       {common.map((type) => {
         const schema = project.components[type];
-        const data = primary.components[type]!;
+        const data = components[type]!;
+        // From the prefab: only the changes to it can be taken away
+        const own = !primary.prefab || (type in primary.components && !(type in componentsOf({ ...primary, components: {} }, prefabs)));
         const script = scripts.find((s) => s.name === type);
         const toggle = schema?.fields.enabled?.type === 'boolean';
         return (
           <Section
             key={type}
-            title={toggle ? (
-              <label className="check">
-                <input type="checkbox" checked={!isJsonObject(data) || data.enabled !== false} onChange={(e) => editor.setComponentField(type, 'enabled', e.target.checked)} />
-                {schema.label}
-              </label>
-            ) : schema?.label ?? type}
+            id={type}
+            title={schema?.label ?? type}
+            lead={toggle && (
+              <input
+                type="checkbox" title="Enabled" aria-label={`${schema.label} enabled`}
+                checked={!isJsonObject(data) || data.enabled !== false} onChange={(e) => editor.setComponentField(type, 'enabled', e.target.checked)}
+              />
+            )}
             actions={(
               <span>
                 {script && (
@@ -153,11 +168,16 @@ function Components({ entities }: { entities: readonly Entity[] }) {
                 {schema && hasSize(schema) && (
                   <button type="button" className="icon-button small" title="Fit to model" aria-label="Fit to model" onClick={() => editor.fitComponent(type)}><Maximize size={13} /></button>
                 )}
-                <button type="button" className="icon-button small" title="Remove component" aria-label={`Remove ${schema?.label ?? type}`} onClick={() => editor.removeComponent(type)}><X size={14} /></button>
+                {own ? (
+                  <button type="button" className="icon-button small" title="Remove component" aria-label={`Remove ${schema?.label ?? type}`} onClick={() => editor.removeComponent(type)}><X size={14} /></button>
+                ) : (
+                  <button type="button" className="icon-button small" title="Back to what the prefab has" aria-label={`Reset ${schema?.label ?? type} to the prefab`} disabled={!(type in primary.components)} onClick={() => editor.removeComponent(type)}><RotateCcw size={13} /></button>
+                )}
               </span>
             )}
           >
             {script?.error && <p className="component-error">{script.error}</p>}
+            {type === ANIMATOR_COMPONENT && <button type="button" className="button wide" onClick={() => openPanel('animator')}>Edit states</button>}
             {schema
               ? <SchemaFields schema={schema} data={data} skip={toggle ? 'enabled' : undefined} onChange={(key, value, gesture) => editor.setComponentField(type, key, value, gesture)} />
               : <pre className="raw">{JSON.stringify(data, null, 2)}</pre>}

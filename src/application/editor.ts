@@ -1,8 +1,12 @@
+import { NETWORK_MANAGER_COMPONENT, NETWORK_SCHEMAS } from '../domain/net';
 import type { Json, JsonObject } from '../domain/json';
 import { isJsonObject } from '../domain/json';
-import type { Asset, FolderListing, Project } from '../domain/project';
+import type { Asset, BuiltGame, FolderListing, Project } from '../domain/project';
+import { componentsOf, contains, extractPrefab, replaceByInstance, rootOf, unpackInstance, type Prefabs } from '../domain/prefab';
 import * as scenes from '../domain/scene';
 import type { Entity, EntityId, SceneDocument } from '../domain/scene';
+import { AUDIO_COMPONENT, AUDIO_SCHEMA } from '../domain/audio';
+import { CANVAS_COMPONENT, CANVAS_SCHEMA, UI_COMPONENT, createUi, isScreenCanvas, isUi, type UiKind } from '../domain/ui';
 import { BUILT_IN, CAMERA_COMPONENT, CAMERA_SCHEMA, FOLLOW_VIEW } from '../domain/builtIn';
 import { BUILT_IN_SETTINGS, LIGHTS, LIGHT_COMPONENT, LIGHT_SCHEMA, MATERIAL_COMPONENT, MATERIAL_SCHEMA, type LightKind } from '../domain/looks';
 import { PHYSICS, SHAPE_COLLIDERS } from '../domain/physics';
@@ -10,7 +14,7 @@ import { SHAPES, SHAPE_COMPONENT, SHAPE_SCHEMA, type ShapeName } from '../domain
 import { createDefaults, hasSize, type ComponentSchema } from '../domain/schema';
 import { IDENTITY, type Transform, type Vec3 } from '../domain/transform';
 import { INITIAL_STATE, isDirty, type EditorState, type LogEntry, type Space, type Tool } from './editorState';
-import { ConflictError, type ProjectGateway, type SceneView, type ScriptCatalog, type ScriptInfo } from './ports';
+import { ConflictError, type LoadedScene, type ProjectGateway, type SceneView, type ScriptCatalog, type ScriptInfo } from './ports';
 import { Store } from './store';
 
 const HISTORY_LIMIT = 200;
@@ -36,6 +40,8 @@ export class Editor {
   /** Components of the project's config and the built-in ones, without the scripts. */
   private ownComponents: Project['components'] = {};
   private logId = 0;
+  /** Prefabs by name with the revision they were read at, to keep the ones that did not change. */
+  private prefabFiles = new Map<string, LoadedScene>();
 
   constructor(
     private readonly gateway: ProjectGateway,
@@ -84,7 +90,7 @@ export class Editor {
       this.ownComponents = { ...project.components, ...BUILT_IN };
       this.resetTo({ ...project, components: this.ownComponents, settings: { ...BUILT_IN_SETTINGS, ...project.settings } });
       const [names, assets, files] = await Promise.all([
-        this.gateway.listScenes(id), this.gateway.listAssets(id), this.gateway.listFiles(id), this.refreshScripts(),
+        this.gateway.listScenes(id), this.gateway.listAssets(id), this.gateway.listFiles(id), this.refreshScripts(), this.refreshPrefabs(),
       ]);
       if (token !== this.loadToken) return;
       this.store.set({ scenes: names, assets, files });
@@ -131,21 +137,32 @@ export class Editor {
     const { projects, projectLocation, log } = this.state;
     this.mergeKey = null;
     this.clipboard = [];
+    this.prefabFiles = new Map();
     this.store.set({ ...INITIAL_STATE, projects, projectLocation, log, project });
   }
 
   /** Replaces the open document. Callers ask about unsaved changes first. */
   async openScene(name: string): Promise<void> {
+    await this.openDocument(name, (projectId) => this.gateway.loadScene(projectId, name));
+  }
+
+  /** Edit a prefab the way a scene is edited. Callers ask about unsaved changes first. */
+  async openPrefab(name: string): Promise<void> {
+    await this.openDocument(name, (projectId) => this.gateway.loadPrefab(projectId, name));
+  }
+
+  private async openDocument(name: string, load: (projectId: string) => Promise<LoadedScene>): Promise<void> {
     const { project } = this.state;
     if (!project) return;
     this.stop();
     const token = ++this.loadToken;
     this.store.set({ busy: 'loading' });
     await this.attempt(`Could not open "${name}"`, async () => {
-      const { scene, revision } = await this.gateway.loadScene(project.id, name);
+      const { scene, revision } = await load(project.id);
       if (token !== this.loadToken) return;
       this.mergeKey = null;
-      this.store.set({ scene, savedScene: scene, revision, selection: [], past: [], future: [], liveTransforms: null });
+      const lastScene = scene.prefab ? this.state.lastScene : scene.name;
+      this.store.set({ lastScene, scene, savedScene: scene, revision, selection: [], past: [], future: [], liveTransforms: null });
       this.log('info', `Opened ${name} (${scene.entities.size} objects)`);
       this.reportProblems(scene);
     });
@@ -169,6 +186,7 @@ export class Editor {
     try {
       const nextRevision = await this.gateway.saveScene(project.id, scene, overwrite ? null : revision);
       this.store.set({ savedScene: scene, revision: nextRevision });
+      if (scene.prefab) this.keepPrefabs([...this.prefabFiles.values()].filter((p) => p.scene.name !== scene.name).concat({ scene, revision: nextRevision }));
       this.log('success', `Saved ${scene.name}`);
       return 'saved';
     } catch (error) {
@@ -187,6 +205,8 @@ export class Editor {
     const known = new Set(this.state.assets.map((a) => a.url));
     const missing = new Set([...scene.entities.values()].flatMap((e) => (e.assetUrl && !known.has(e.assetUrl) ? [e.assetUrl] : [])));
     for (const url of missing) this.log('warning', `Model file not found: ${url}`);
+    const lost = new Set([...scene.entities.values()].flatMap((e) => (e.prefab && !this.state.prefabs.has(e.prefab) ? [e.prefab] : [])));
+    for (const name of lost) this.log('warning', `Prefab not found: ${name}`);
   }
 
   // --- History ---------------------------------------------------------------
@@ -203,6 +223,10 @@ export class Editor {
       return false;
     }
     if (next === scene) return false;
+    if (scene.prefab && scenes.childrenOf(next, null).length !== 1) {
+      this.log('warning', 'A prefab has exactly one object at the top; the others go inside it');
+      return false;
+    }
     const merge = options.mergeKey !== undefined && options.mergeKey === this.mergeKey;
     this.mergeKey = options.mergeKey ?? null;
     this.store.set({
@@ -271,7 +295,14 @@ export class Editor {
 
   // --- Objects ---------------------------------------------------------------
 
-  createGroup(parentId: EntityId | null = null): void {
+  /** In a prefab, new objects go inside the one at the top. */
+  private home(parentId: EntityId | null): EntityId | null {
+    const { scene } = this.state;
+    return parentId ?? (scene?.prefab ? rootOf(scene)?.id ?? null : null);
+  }
+
+  createGroup(inside: EntityId | null = null): void {
+    const parentId = this.home(inside);
     const id = this.newId();
     const transform = parentId ? IDENTITY : { ...IDENTITY, position: this.view?.focusPoint() ?? IDENTITY.position };
     this.apply('Create group', (scene) => scenes.setTransforms(
@@ -281,7 +312,8 @@ export class Editor {
   }
 
   /** Create a cube, sphere... standing on the point the camera looks at, or inside another object. */
-  createShape(shape: ShapeName, parentId: EntityId | null = null): void {
+  createShape(shape: ShapeName, inside: EntityId | null = null): void {
+    const parentId = this.home(inside);
     const id = this.newId();
     const [x, y, z] = this.view?.focusPoint() ?? IDENTITY.position;
     const position: Vec3 = parentId ? IDENTITY.position : [x, y + SHAPES[shape], z];
@@ -297,7 +329,8 @@ export class Editor {
   }
 
   /** Create a camera that sees what the author sees, or one that follows another object. */
-  createCamera(parentId: EntityId | null = null): void {
+  createCamera(inside: EntityId | null = null): void {
+    const parentId = this.home(inside);
     const id = this.newId();
     const transform = parentId ? FOLLOW_VIEW : this.view?.viewTransform() ?? IDENTITY;
     const components = { [CAMERA_COMPONENT]: createDefaults(CAMERA_SCHEMA) };
@@ -307,7 +340,8 @@ export class Editor {
     ), { selection: [id] });
   }
 
-  createLight(kind: LightKind, parentId: EntityId | null = null): void {
+  createLight(kind: LightKind, inside: EntityId | null = null): void {
+    const parentId = this.home(inside);
     const id = this.newId();
     const { height, rotation, castShadows } = LIGHTS[kind];
     const [x, y, z] = this.view?.focusPoint() ?? IDENTITY.position;
@@ -319,12 +353,134 @@ export class Editor {
     ), { selection: [id] });
   }
 
+  /** Create UI on a canvas: the one it is made in, the screen canvas of the selected object, one that is there, or a new one. */
+  createUi(kind: UiKind, inside: EntityId | null = null): void {
+    const { scene, selection } = this.state;
+    if (!scene) return;
+    const canvasOf = (id: EntityId) => [scene.entities.get(id)!, ...scenes.ancestorsOf(scene, id)].find((e) => isScreenCanvas(this.componentsOf(e.id)));
+    const parent = this.home(inside);
+    const id = this.newId();
+    let home: EntityId | null = parent;
+    if (!parent || !isUi(this.componentsOf(parent))) {
+      const selected = inside === null && selection.length ? canvasOf(selection.at(-1)!) : undefined;
+      const there = scenes.childrenOf(scene, parent).find((e) => !e.prefab && (parent ? CANVAS_COMPONENT in this.componentsOf(e.id) : isScreenCanvas(this.componentsOf(e.id))));
+      home = selected && !selected.prefab ? selected.id : there?.id ?? null;
+    }
+    const canvas = home === null ? this.newId() : null;
+    this.apply(`Create ${kind}`, (current) => scenes.addEntity(
+      canvas ? this.addCanvas(current, canvas, parent) : current,
+      scenes.createEntity({ id, kind: 'group', name: kind, parentId: home ?? canvas, components: { [UI_COMPONENT]: createUi(kind) } }),
+    ), { selection: [id] });
+  }
+
+  createCanvas(inside: EntityId | null = null): void {
+    const id = this.newId();
+    this.apply('Create Canvas', (scene) => this.addCanvas(scene, id, this.home(inside)), { selection: [id] });
+  }
+
+  /** Inside an object of the world it follows that object, for a name or a health bar. */
+  private addCanvas(scene: SceneDocument, id: EntityId, parentId: EntityId | null): SceneDocument {
+    const space = parentId && !isUi(this.componentsOf(parentId)) ? 'World' : 'Screen';
+    return scenes.addEntity(scene, scenes.createEntity({
+      id, kind: 'group', name: 'Canvas', parentId, components: { [CANVAS_COMPONENT]: { ...createDefaults(CANVAS_SCHEMA), space } },
+    }));
+  }
+
+  createNetworkManager(inside: EntityId | null = null): void {
+    const parentId = this.home(inside);
+    const id = this.newId();
+    const components = { [NETWORK_MANAGER_COMPONENT]: createDefaults(NETWORK_SCHEMAS[NETWORK_MANAGER_COMPONENT]!) };
+    this.apply('Create network manager', (scene) => scenes.addEntity(scene, scenes.createEntity({ id, kind: 'group', name: 'Network Manager', parentId, components })), { selection: [id] });
+  }
+
+  createAudioSource(inside: EntityId | null = null): void {
+    const parentId = this.home(inside);
+    const id = this.newId();
+    const position = parentId ? IDENTITY.position : this.view?.focusPoint() ?? IDENTITY.position;
+    const components = { [AUDIO_COMPONENT]: createDefaults(AUDIO_SCHEMA) };
+    this.apply('Create audio source', (scene) => scenes.setTransforms(
+      scenes.addEntity(scene, scenes.createEntity({ id, kind: 'group', name: 'Audio Source', parentId, components })),
+      new Map([[id, { ...IDENTITY, position }]]),
+    ), { selection: [id] });
+  }
+
+  /** Let an object make a sound, with the Audio Source it has or a new one. */
+  setSound(id: EntityId, url: string): void {
+    this.apply('Set sound', (scene) => {
+      const has = AUDIO_COMPONENT in this.componentsOf(id);
+      const own = scene.entities.get(id)!.components[AUDIO_COMPONENT];
+      const data = has ? (isJsonObject(own) ? own : {}) : createDefaults(AUDIO_SCHEMA);
+      return scenes.setComponent(scene, [id], AUDIO_COMPONENT, { ...data, clip: url });
+    }, { selection: [id] });
+  }
+
+  /** Components of an object, with those it has from its prefab. */
+  private componentsOf(id: EntityId): JsonObject {
+    return componentsOf(this.state.scene!.entities.get(id)!, this.state.prefabs);
+  }
+
+  // --- Prefabs -----------------------------------------------------------------
+
+  /** Make a prefab of an object, which becomes the first instance. Resolves to whether that worked. */
+  async createPrefab(id: EntityId, name: string): Promise<boolean> {
+    const { project, scene, play } = this.state;
+    if (!project || !scene || play !== 'stopped') return false;
+    return this.attempt(`Could not create the prefab ${name}`, async () => {
+      if (scene.prefab && id === rootOf(scene)?.id) throw new Error('this object is the prefab that is open');
+      await this.gateway.createPrefab(project.id, extractPrefab(scene, id, name));
+      await this.refreshFiles();
+      // Not when the object changed while the file was written
+      if (this.state.scene === scene) this.apply(`Create prefab ${name}`, (current) => replaceByInstance(current, id, name), { selection: [id] });
+      this.log('success', `Created the prefab ${name}`);
+    });
+  }
+
+  placePrefab(name: string, [x, y, z]: Vec3 = this.view?.focusPoint() ?? [0, 0, 0]): void {
+    const { scene, prefabs } = this.state;
+    const prefab = prefabs.get(name);
+    const root = prefab && rootOf(prefab);
+    if (!scene || !root) return;
+    if (scene.prefab && contains(prefabs, name, scene.name)) return this.log('warning', `${scene.name} cannot contain itself`);
+    const id = this.newId();
+    const parentId = this.home(null);
+    this.apply(`Place ${name}`, (current) => scenes.setTransforms(
+      scenes.addEntity(current, scenes.createEntity({ id, kind: 'group', name, prefab: name, parentId })),
+      new Map([[id, { ...root.transform, position: [x, y, z] }]]),
+    ), { selection: [id] });
+  }
+
+  /** Turn instances into ordinary objects that no longer follow the prefab. */
+  unpackPrefabs(ids: readonly EntityId[]): void {
+    this.apply('Unpack prefab', (scene) => ids.reduce((next, id) => unpackInstance(next, id, this.state.prefabs, this.newId), scene));
+  }
+
+  private async refreshPrefabs(): Promise<void> {
+    const id = this.state.project?.id;
+    if (!id) return;
+    await this.attempt('Could not load the prefabs', async () => {
+      const loaded = await this.gateway.loadPrefabs(id);
+      if (this.state.project?.id === id) this.keepPrefabs(loaded);
+    });
+  }
+
+  private keepPrefabs(loaded: readonly LoadedScene[]): void {
+    const before = this.prefabFiles;
+    const files = new Map(loaded.map((file) => {
+      const old = before.get(file.scene.name);
+      return [file.scene.name, old?.revision === file.revision ? old : file];
+    }));
+    if (files.size === before.size && [...files].every(([name, file]) => before.get(name) === file)) return;
+    this.prefabFiles = files;
+    const prefabs: Prefabs = new Map([...files].map(([name, { scene }]) => [name, scene]));
+    this.store.set({ prefabs });
+  }
+
   /** Show a picture on an object, with the Material it has or a new one. */
   setTexture(id: EntityId, url: string): void {
     this.apply('Set texture', (scene) => {
-      const { components } = scene.entities.get(id)!;
-      const now = components[MATERIAL_COMPONENT];
-      const data = isJsonObject(now) ? now : { ...createDefaults(MATERIAL_SCHEMA), ...this.look(components), color: '#ffffff' };
+      const components = this.componentsOf(id);
+      const now = scene.entities.get(id)!.components[MATERIAL_COMPONENT];
+      const data = isJsonObject(now) ? now : MATERIAL_COMPONENT in components ? {} : { ...createDefaults(MATERIAL_SCHEMA), ...this.look(components), color: '#ffffff' };
       return scenes.setComponent(scene, [id], MATERIAL_COMPONENT, { ...data, texture: url });
     }, { selection: [id] });
   }
@@ -346,7 +502,7 @@ export class Editor {
     const position: Vec3 = [x, Number((y - base).toFixed(3)), z];
     const id = this.newId();
     this.apply(`Place ${asset.name}`, (scene) => scenes.setTransforms(
-      scenes.addEntity(scene, scenes.createEntity({ id, kind: 'model', name: asset.name, assetUrl: asset.url })),
+      scenes.addEntity(scene, scenes.createEntity({ id, kind: 'model', name: asset.name, assetUrl: asset.url, parentId: this.home(null) })),
       new Map([[id, { ...IDENTITY, position }]]),
     ), { selection: [id] });
   }
@@ -378,7 +534,7 @@ export class Editor {
     const { scene, selection } = this.state;
     if (!scene) return;
     const sources = scenes.topmost(scene, selection).map((id) => scenes.subtreeOf(scene, id));
-    this.insert('Duplicate', sources, (subtree) => subtree[0]!.parentId);
+    this.insert('Duplicate', sources, (subtree) => this.home(subtree[0]!.parentId));
   }
 
   copySelected(): void {
@@ -390,7 +546,7 @@ export class Editor {
     // Next to the original when its parent is still here, else at the root (another scene)
     this.insert('Paste', this.clipboard, (subtree) => {
       const parentId = subtree[0]!.parentId;
-      return parentId && this.state.scene?.entities.has(parentId) ? parentId : null;
+      return parentId && this.state.scene?.entities.has(parentId) ? parentId : this.home(null);
     });
   }
 
@@ -463,10 +619,10 @@ export class Editor {
     const { project, scene, selection } = this.state;
     const schema = project?.components[type];
     if (!schema || !scene) return;
-    const targets = selection.filter((id) => !(type in scene.entities.get(id)!.components));
+    const targets = selection.filter((id) => !(type in this.componentsOf(id)));
     if (!targets.length) return;
     this.apply(`Add ${schema.label}`, (current) => targets.reduce((next, id) => {
-      const data = { ...createDefaults(schema), ...this.fitted(id, schema), ...(type === MATERIAL_COMPONENT ? this.look(scene.entities.get(id)!.components) : {}) };
+      const data = { ...createDefaults(schema), ...this.fitted(id, schema), ...(type === MATERIAL_COMPONENT ? this.look(this.componentsOf(id)) : {}) };
       return scenes.setComponent(next, [id], type, data);
     }, current));
   }
@@ -475,8 +631,8 @@ export class Editor {
     const schema = this.state.project?.components[type];
     if (!schema) return;
     this.apply('Fit to model', (scene) => this.state.selection.reduce((next, id) => {
-      const data = scene.entities.get(id)!.components[type];
-      const size = this.fitted(id, schema);
+      const data = scene.entities.get(id)!.components[type] ?? {};
+      const size = type in this.componentsOf(id) ? this.fitted(id, schema) : null;
       return size && isJsonObject(data) ? scenes.setComponent(next, [id], type, { ...data, ...size }) : next;
     }, scene));
   }
@@ -496,10 +652,12 @@ export class Editor {
   setComponentField(type: string, key: string, value: Json, mergeKey?: string): void {
     this.apply('Edit component', (scene) => this.state.selection.reduce((next, id) => {
       const data = scene.entities.get(id)!.components[type];
-      return data === undefined ? next : scenes.setComponent(next, [id], type, { ...(isJsonObject(data) ? data : {}), [key]: value });
+      // An instance has only the fields that differ from its prefab
+      return !(type in this.componentsOf(id)) ? next : scenes.setComponent(next, [id], type, { ...(isJsonObject(data) ? data : {}), [key]: value });
     }, scene), { mergeKey });
   }
 
+  /** Of an instance, only what it changes goes: the component of the prefab stays. */
   removeComponent(type: string): void {
     this.apply('Remove component', (scene) => scenes.removeComponent(scene, this.state.selection, type));
   }
@@ -523,6 +681,7 @@ export class Editor {
       const [files, assets, names] = await Promise.all([this.gateway.listFiles(id), this.gateway.listAssets(id), this.gateway.listScenes(id)]);
       if (this.state.project?.id === id) this.store.set({ files, assets, scenes: names });
     });
+    await this.refreshPrefabs();
   }
 
   async createFolder(parent: string, name: string): Promise<void> {
@@ -633,7 +792,13 @@ export class Editor {
     this.store.set({ play: 'starting' });
     const { view } = this;
     let running = false;
-    const ok = await this.attempt('Could not play', async () => { running = await view.play(project, scene); });
+    const ok = await this.attempt('Could not play', async () => { 
+      running = await view.play(project, scene, {
+        prefabs: this.state.prefabs,
+        // The open scene as it is now, saved or not
+        loadScene: async (name) => (!scene.prefab && name === scene.name ? scene : (await this.gateway.loadScene(project.id, name)).scene),
+      });
+    });
     if (running) this.store.set({ play: 'playing' });
     else if (!ok) this.stop();
   }
@@ -642,6 +807,21 @@ export class Editor {
     if (this.state.play === 'stopped') return;
     this.view?.stop();
     this.store.set({ play: 'stopped' });
+  }
+
+  /** Make the game ready for a web server. Callers save first. */
+  async build(): Promise<BuiltGame | null> {
+    const { project, busy } = this.state;
+    if (!project || busy) return null;
+    this.stop();
+    this.store.set({ busy: 'building' });
+    let built: BuiltGame | null = null;
+    await this.attempt('Could not build the game', async () => {
+      built = await this.gateway.build(project.id);
+      this.log('success', `Built the game in ${built.folder}`);
+    });
+    this.store.set({ busy: null });
+    return built;
   }
 
   // --- Log -----------------------------------------------------------------------------

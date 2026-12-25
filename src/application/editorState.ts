@@ -1,4 +1,5 @@
 import type { Asset, Project, ProjectEntry, ProjectSummary } from '../domain/project';
+import type { Prefabs } from '../domain/prefab';
 import type { Entity, EntityId, SceneDocument } from '../domain/scene';
 import type { Transform } from '../domain/transform';
 import type { ScriptInfo } from './ports';
@@ -29,6 +30,8 @@ export interface EditorState {
   readonly project: Project | null;
   readonly scenes: readonly string[];
   readonly scripts: readonly ScriptInfo[];
+  /** As they are on disk. */
+  readonly prefabs: Prefabs;
   readonly assets: readonly Asset[];
   /** What is in the project's folder. */
   readonly files: readonly ProjectEntry[];
@@ -36,6 +39,9 @@ export interface EditorState {
   readonly scene: SceneDocument | null;
   readonly savedScene: SceneDocument | null;
   readonly revision: string | null;
+
+  /** Scene to return to after editing a prefab. */
+  readonly lastScene: string | null;
 
   /** The last id is the primary selection. */
   readonly selection: readonly EntityId[];
@@ -49,7 +55,7 @@ export interface EditorState {
   readonly tool: Tool;
   readonly space: Space;
   readonly snap: boolean;
-  readonly busy: 'loading' | 'saving' | null;
+  readonly busy: 'loading' | 'saving' | 'building' | null;
   readonly log: readonly LogEntry[];
 }
 
@@ -59,11 +65,13 @@ export const INITIAL_STATE: EditorState = {
   project: null,
   scenes: [],
   scripts: [],
+  prefabs: new Map(),
   assets: [],
   files: [],
   scene: null,
   savedScene: null,
   revision: null,
+  lastScene: null,
   selection: [],
   past: [],
   future: [],

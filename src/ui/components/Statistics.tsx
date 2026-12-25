@@ -7,10 +7,10 @@ function Row({ title, children }: { title?: string; children: ReactNode }) {
   return <p title={title}>{children}</p>;
 }
 
-/** The statistics window of a game engine, in the corner of the scene. Click to show only the speed. */
+/** The statistics window of a game engine, in the corner of the scene. Shows only the speed until it is clicked. */
 export function Statistics() {
   const { viewport } = useServices();
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(false);
   const s = useSyncExternalStore(viewport.stats.subscribe, viewport.stats.getState);
   // Creeper draws only when something changes, so there is not always a speed
   const speed = s.fps === null ? 'Idle' : `${s.fps.toFixed(1)} FPS (${(1000 / s.fps).toFixed(1)}ms)`;

@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import type { Editor } from '../application/editor';
 import { isDirty, type EditorState } from '../application/editorState';
-import { closeProject, newScene, reloadScene, saveScene } from './flows';
+import { buildGame, closeProject, makePrefab, newScene, playTogether, reloadScene, saveScene } from './flows';
 import { useServices } from './services';
 
 export interface Command {
@@ -13,6 +13,8 @@ export interface Command {
 }
 
 const hasScene = (s: EditorState) => s.scene !== null;
+/** The one object that is selected. */
+const single = (s: EditorState) => (s.selection.length === 1 ? s.scene?.entities.get(s.selection[0]!) ?? null : null);
 const hasSelection = (s: EditorState) => s.selection.length > 0;
 
 /** One definition per action; menus, buttons and the keyboard all use it. */
@@ -20,9 +22,22 @@ export const COMMANDS = {
   newScene: { label: 'New scene…', enabled: (s) => s.project !== null, run: (e) => void newScene(e) },
   closeProject: { label: 'Projects…', enabled: (s) => s.project !== null, run: (e) => void closeProject(e) },
   reload: { label: 'Reload from disk', enabled: hasScene, run: (e) => void reloadScene(e) },
+  build: { label: 'Build game…', shortcut: 'Mod+B', enabled: (s) => s.project !== null && !s.busy, run: (e) => void buildGame(e) },
+  createPrefab: {
+    label: 'Create prefab…', run: (e) => void makePrefab(e, e.state.selection[0]!),
+    enabled: (s) => { const entity = single(s); return entity !== null && entity.kind !== 'override' && !entity.prefab; },
+  },
+  unpackPrefab: {
+    label: 'Unpack prefab', run: (e) => e.unpackPrefabs(e.state.selection),
+    enabled: (s) => s.selection.some((id) => s.scene?.entities.get(id)?.prefab),
+  },
   play: {
     label: 'Play / Stop', shortcut: 'Mod+P', enabled: hasScene,
     run: (e) => { if (e.state.play === 'stopped') void e.play(); else e.stop(); },
+  },
+  playTogether: {
+    label: 'Play with one more player', enabled: (s) => hasScene(s) && !s.scene?.prefab && !s.busy,
+    run: (e) => void playTogether(e),
   },
   save: { label: 'Save', shortcut: 'Mod+S', enabled: (s) => isDirty(s) && !s.busy, run: (e) => void saveScene(e) },
   undo: { label: 'Undo', shortcut: 'Mod+Z', enabled: (s) => s.past.length > 0, run: (e) => e.undo() },

@@ -2,10 +2,10 @@ import { createReadStream } from 'node:fs';
 import fs from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
-import { isImage } from '../src/domain/project';
+import { buildFolder, buildGame, contentType } from './build';
 import { HttpError, ProjectFiles } from './projectFiles';
 import { listFolders } from './folders';
-import { ProjectTree } from './projectTree';
+import { ProjectTree, isInside } from './projectTree';
 import type { ProjectRegistry } from './registry';
 import { ProjectScripts, type ScriptModules } from './scripts';
 
@@ -63,6 +63,14 @@ export function createApi(registry: ProjectRegistry, modules: ScriptModules) {
     }
   }
 
+  async function sendFile(res: ServerResponse, file: string): Promise<ServerResponse> {
+    const stat = await fs.stat(file).catch(() => null);
+    if (!stat?.isFile()) throw new HttpError(404, 'File not found');
+    res.writeHead(200, { 'Content-Length': stat.size, 'Cache-Control': 'no-cache', 'Content-Type': contentType(file) });
+    createReadStream(file).on('error', () => res.destroy()).pipe(res);
+    return res;
+  }
+
   async function route(req: IncomingMessage, res: ServerResponse): Promise<unknown> {
     assertLocal(req);
     const url = new URL(req.url ?? '/', 'http://localhost');
@@ -90,6 +98,7 @@ export function createApi(registry: ProjectRegistry, modules: ScriptModules) {
       modules.add(folder);
     }
     const project = new ProjectFiles(folder);
+    const prefabs = new ProjectFiles(folder, true);
     const projectScripts = new ProjectScripts(folder, modules);
     const tree = new ProjectTree(folder);
     const name = rest[0] ?? '';
@@ -99,17 +108,25 @@ export function createApi(registry: ProjectRegistry, modules: ScriptModules) {
       case 'GET scenes': return project.listScenes();
       case 'GET scenes/*': return project.readScene(name);
       case 'POST scenes/*': return project.createScene(name);
+      case 'GET prefabs': return prefabs.readAll();
+      case 'GET prefabs/*': return prefabs.readScene(name);
+      case 'POST prefabs/*': {
+        const { data } = await readJson(req);
+        if (typeof data !== 'object' || data === null) throw new HttpError(400, 'Invalid prefab');
+        return prefabs.createScene(name, data);
+      }
+      case 'PUT prefabs/*':
       case 'PUT scenes/*': {
         const { data, revision } = await readJson(req);
         if (typeof data !== 'object' || data === null || (typeof revision !== 'string' && revision !== null)) throw new HttpError(400, 'Invalid scene');
-        return { revision: await project.writeScene(name, data, revision) };
+        return { revision: await (resource === 'prefabs' ? prefabs : project).writeScene(name, data, revision) };
       }
       case 'GET assets': return project.listAssets();
       case 'POST assets': return project.importAsset(
         url.searchParams.get('name') ?? '', await readBody(req, MAX_MODEL), tree.locate(url.searchParams.get('folder') ?? ''),
       );
       case 'DELETE assets': return project.deleteAsset(assetUrl);
-      case 'GET asset-usage': return project.findAssetUsage(assetUrl);
+      case 'GET asset-usage': return [...await project.findAssetUsage(assetUrl), ...(await prefabs.findAssetUsage(assetUrl)).map((used) => `${used} (prefab)`)];
       case 'GET tree': return tree.list();
       case 'GET location': return { file: tree.locate(url.searchParams.get('path') ?? '') };
       case 'POST folders': {
@@ -120,12 +137,14 @@ export function createApi(registry: ProjectRegistry, modules: ScriptModules) {
       case 'GET scripts/*': return projectScripts.check(name);
       case 'POST scripts/*': return projectScripts.create(name);
       case 'GET files/*': {
-        const file = project.assetPath(rest.join('/'));
-        const stat = await fs.stat(file).catch(() => null);
-        if (!stat?.isFile()) throw new HttpError(404, 'File not found');
-        res.writeHead(200, { 'Content-Length': stat.size, 'Cache-Control': 'no-cache', 'Content-Type': isImage(file) ? `image/${path.extname(file).slice(1).toLowerCase().replace('jpg', 'jpeg')}` : 'application/octet-stream' });
-        createReadStream(file).on('error', () => res.destroy()).pipe(res);
-        return res;
+        return sendFile(res, project.assetPath(rest.join('/')));
+      }
+      case 'POST build': return buildGame(folder, modules);
+      case 'GET build/*': {
+        const dist = buildFolder(folder);
+        const file = path.resolve(dist, rest.join('/'));
+        if (file.includes('\0') || !isInside(dist, file)) throw new HttpError(403, 'Path is outside the game');
+        return sendFile(res, file);
       }
       default: throw new HttpError(404, 'Unknown request');
     }

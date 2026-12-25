@@ -1,6 +1,7 @@
-import { LIGHT, Lighting, MATERIAL, Painter, SHAPE, createShape, updateShape, type LoadTexture, type Painting } from 'creeper';
+import { CANVAS, LIGHT, Lighting, MATERIAL, Overlay, Painter, SHAPE, UI, createShape, updateShape, type LoadTexture, type Painting } from 'creeper';
 import { Box3, Group, InstancedMesh, MathUtils, Matrix4, Mesh, type Object3D } from 'three';
 import type { Json } from '../../domain/json';
+import { expandPrefabs, instanceIdOf, type Prefabs } from '../../domain/prefab';
 import type { Project } from '../../domain/project';
 import { childrenOf, type Entity, type EntityId, type SceneDocument } from '../../domain/scene';
 import type { Transform } from '../../domain/transform';
@@ -49,6 +50,7 @@ export interface MirrorSources {
   loadModel(assetUrl: string): Promise<Object3D>;
   loadPreview(project: Project, componentType: string): Promise<Object3D>;
   loadTexture: LoadTexture;
+  hrefOf(assetUrl: string): string | null;
   onChange(): void;
   onError(message: string): void;
 }
@@ -59,13 +61,17 @@ export class SceneMirror {
   loading = 0;
   private scene: SceneDocument | null = null;
   private project: Project | null = null;
+  private source: SceneDocument | null = null;
+  private prefabs: Prefabs | null = null;
   private readonly nodes = new Map<EntityId, MirrorNode>();
   readonly lighting = new Lighting();
+  readonly overlay: Overlay;
   private readonly painter: Painter;
   private selected: ReadonlySet<EntityId> = new Set();
   private readonly reported = new Set<string>();
 
   constructor(private readonly sources: MirrorSources) {
+    this.overlay = new Overlay({ editing: true, hrefOf: sources.hrefOf });
     this.painter = new Painter({
       loadTexture: sources.loadTexture,
       onChange: () => sources.onChange(),
@@ -73,12 +79,19 @@ export class SceneMirror {
     });
   }
 
-  sync(project: Project | null, scene: SceneDocument | null): void {
-    if (scene === this.scene && project === this.project) return;
+  sync(project: Project | null, source: SceneDocument | null, prefabs: Prefabs): void {
+    if (source === this.source && project === this.project && prefabs === this.prefabs) return;
     this.project = project;
+    this.source = source;
+    this.prefabs = prefabs;
+    const scene = source && expandPrefabs(source, prefabs);
     this.scene = scene;
     this.painter.restore(); // the shapes change their own materials
-    for (const id of [...this.nodes.keys()]) if (!scene?.entities.has(id)) this.release(id);
+    for (const [id, { entity }] of [...this.nodes]) {
+      const now = scene?.entities.get(id);
+      // A changed prefab may turn a group into a model
+      if (!now || now.kind !== entity.kind || now.assetUrl !== entity.assetUrl) this.release(id);
+    }
     if (scene) for (const entity of childrenOf(scene, null)) this.visit(entity, this.root, false);
     this.dress();
     this.root.updateMatrixWorld(true);
@@ -89,15 +102,20 @@ export class SceneMirror {
   private dress(): void {
     const lights: { object: Object3D; data: Json }[] = [];
     const paintings: Painting[] = [];
+    const interfaces: { object: Object3D; data: Json }[] = [];
+    const canvases: { object: Object3D; data: Json }[] = [];
     const visit = ({ id, kind, components }: Entity) => {
       const object = this.nodes.get(id)?.object;
       if (!object) return;
       if (LIGHT in components) lights.push({ object, data: components[LIGHT]! });
+      if (CANVAS in components) canvases.push({ object, data: components[CANVAS]! });
+      if (UI in components) interfaces.push({ object, data: components[UI]! });
       if (MATERIAL in components) paintings.push({ object, data: components[MATERIAL]!, fromFile: kind !== 'group' });
       for (const child of childrenOf(this.scene!, id)) visit(child);
     };
     if (this.scene) for (const entity of childrenOf(this.scene, null)) visit(entity);
     this.lighting.sync(lights);
+    this.overlay.sync(interfaces, canvases);
     void this.painter.sync(paintings, (node) => {
       const owner = this.nodes.get(node.userData.entityId as EntityId);
       return owner?.object === node && owner.entity.kind !== 'override';
@@ -118,19 +136,25 @@ export class SceneMirror {
   select(ids: readonly EntityId[]): void {
     const before = this.selected;
     this.selected = new Set(ids);
-    for (const id of new Set([...before, ...ids])) {
-      const node = this.nodes.get(id);
-      if (node) this.showOutlines(node);
+    for (const { object, node } of this.overlay.all()) {
+      const id = object.userData.entityId as EntityId | undefined;
+      if (node) node.style.outline = id !== undefined && this.selected.has(instanceIdOf(id)) ? '3px solid #ffa31a' : 'none';
+    }
+    // With an instance, everything inside it is selected
+    for (const node of this.nodes.values()) {
+      const id = instanceIdOf(node.entity.id);
+      if (before.has(id) || this.selected.has(id)) this.showOutlines(node);
     }
   }
 
   private showOutlines({ entity, decorations }: MirrorNode): void {
-    const shown = this.selected.has(entity.id) || (entity.kind === 'group' && !(SHAPE in entity.components));
+    const selected = this.selected.has(instanceIdOf(entity.id));
+    const shown = selected || (entity.kind === 'group' && !(SHAPE in entity.components));
     for (const [type, { object }] of decorations) {
       const schema = this.project?.components[type];
       if (!object || !schema) continue;
       if (hasSize(schema)) object.visible = shown;
-      if (schema.gizmo === 'light') object.traverse((part) => { if (part.userData.selectedOnly) part.visible = this.selected.has(entity.id); });
+      if (schema.gizmo === 'light') object.traverse((part) => { if (part.userData.selectedOnly) part.visible = selected; });
     }
   }
 
@@ -138,7 +162,7 @@ export class SceneMirror {
     return this.nodes.get(id)?.object ?? null;
   }
 
-  /** Closest entity that owns a three.js object. */
+  /** Closest entity that owns a three.js object. It may be one inside an instance of a prefab. */
   entityOf(object: Object3D): Entity | null {
     for (let node: Object3D | null = object; node; node = node.parent) {
       const id = node.userData.entityId as EntityId | undefined;
@@ -211,6 +235,7 @@ export class SceneMirror {
       const model = await this.sources.loadModel(entity.assetUrl!);
       if (this.nodes.get(entity.id) !== node) return;
       node.object.add(...model.children);
+      node.object.animations = model.animations;
       const parent = node.object.parent;
       if (parent) for (const child of childrenOf(this.scene!, entity.id)) this.visit(child, node.object, true);
       this.dress();

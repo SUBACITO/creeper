@@ -1,6 +1,6 @@
 import { beforeEach, expect, test } from 'bun:test';
 import { Editor } from '../src/application/editor';
-import { ConflictError, type ProjectGateway, type SceneView, type ScriptInfo } from '../src/application/ports';
+import { ConflictError, type LoadedScene, type ProjectGateway, type SceneView, type ScriptInfo } from '../src/application/ports';
 import type { Project, ProjectEntry } from '../src/domain/project';
 import { childrenOf, createEntity, pathOf, type Entity, type SceneDocument } from '../src/domain/scene';
 
@@ -21,6 +21,7 @@ function doc(name: string, entities: Entity[]): SceneDocument {
 let saved: { name: string; revision: string | null }[];
 let conflict: boolean;
 let files: ProjectEntry[];
+let prefabFiles: LoadedScene[];
 let editor: Editor;
 let gateway: ProjectGateway;
 let n: number;
@@ -28,6 +29,7 @@ let n: number;
 beforeEach(async () => {
   saved = [];
   conflict = false;
+  prefabFiles = [];
   files = [{ path: 'models', kind: 'folder', ref: null, size: 0 }];
   n = 0;
   gateway = {
@@ -57,6 +59,10 @@ beforeEach(async () => {
     importAsset: async () => { throw new Error('unused'); },
     deleteAsset: async () => {},
     findAssetUsage: async () => ['cs1'],
+    loadPrefabs: async () => prefabFiles,
+    loadPrefab: async (_, name) => prefabFiles.find((p) => p.scene.name === name)!,
+    createPrefab: async (_, prefab) => { prefabFiles = [...prefabFiles, { scene: prefab, revision: 'p1' }]; },
+    build: async () => ({ folder: '/games/P/dist', url: '/play', size: 1, scene: 'main', server: null }),
   };
   editor = new Editor(gateway, () => `new${++n}`);
   await editor.start({ project: 'p' });
@@ -304,4 +310,79 @@ test('a camera inside an object starts behind and above it', () => {
   const id = editor.state.selection[0]!;
   expect([pathOf(scene(), id), get(id).transform.position]).toEqual(['B/Camera', [0, 2, 5]]);
   expect(get(id).components).toEqual({ Camera: { enabled: true, fov: 60, near: 0.1, far: 1000 } });
+});
+
+test('prefabs: made from an object, placed again, changed per instance', async () => {
+  expect(await editor.createPrefab('a', 'Block')).toBe(true);
+  expect(prefabFiles[0]!.scene.entities.size).toBe(3);
+  expect(get('a')).toMatchObject({ prefab: 'Block', kind: 'group', transform: { position: [10, 0, 0] } });
+  expect([...scene().entities.keys()]).toEqual(['a', 'b']);
+  editor.placePrefab('Block', [1, 0, 1]);
+  const placed = editor.state.selection[0]!;
+  expect(get(placed)).toMatchObject({ prefab: 'Block', transform: { position: [1, 0, 1], scale: [2, 2, 2] } });
+  editor.createGroup(placed);
+  expect(editor.state.log.at(-1)!.message).toContain('Open the prefab Block');
+  editor.unpackPrefabs([placed]);
+  expect(childrenOf(scene(), placed)).toHaveLength(1);
+  editor.undo();
+  expect(get(placed).prefab).toBe('Block');
+});
+
+test('an instance stores only the fields that differ, and gives them back', async () => {
+  editor.select(['b']);
+  editor.addComponent('Box');
+  await editor.createPrefab('b', 'Crate');
+  expect(get('b').components).toEqual({});
+  editor.setComponentField('Box', 'enabled', false);
+  expect(get('b').components).toEqual({ Box: { enabled: false } });
+  editor.removeComponent('Box');
+  expect(get('b').components).toEqual({});
+});
+
+test('an open prefab keeps one object at the top and never contains itself', async () => {
+  await editor.createPrefab('a', 'Block');
+  await editor.openPrefab('Block');
+  expect([scene().prefab, editor.state.lastScene]).toEqual([true, 'main']);
+  const root = childrenOf(scene(), null)[0]!.id;
+  editor.createGroup();
+  expect(get(editor.state.selection[0]!).parentId).toBe(root);
+  editor.select([root]);
+  editor.removeSelected();
+  expect(scene().entities.has(root)).toBe(true);
+  const { size } = scene().entities;
+  editor.placePrefab('Block');
+  expect(scene().entities.size).toBe(size);
+  await editor.save();
+  expect(editor.state.prefabs.get('Block')!.entities.size).toBe(size);
+});
+
+test('building takes the editor out of the game and says where the folder is', async () => {
+  expect(await editor.build()).toMatchObject({ scene: 'main' });
+  expect([editor.state.busy, editor.state.log.at(-1)!.message]).toEqual([null, 'Built the game in /games/P/dist']);
+});
+
+test('UI goes on a canvas: made with the first element, shared by the next, in the world inside an object', () => {
+  const parentOf = (id: string) => get(get(id).parentId!);
+  editor.select([]);
+  editor.createUi('Panel');
+  const panel = editor.state.selection[0]!;
+  const canvas = parentOf(panel);
+  expect(canvas).toMatchObject({ name: 'Canvas', parentId: null, components: { Canvas: { space: 'Screen' } } });
+  editor.createUi('Button', panel);
+  expect(get(editor.state.selection[0]!)).toMatchObject({ parentId: panel, components: { UI: { kind: 'Button', text: 'Button' } } });
+  editor.select([]);
+  editor.createUi('Text');
+  expect(parentOf(editor.state.selection[0]!).id).toBe(canvas.id);
+  editor.createUi('Bar', 'b');
+  const world = parentOf(editor.state.selection[0]!);
+  expect(world).toMatchObject({ parentId: 'b', components: { Canvas: { space: 'World' } } });
+  editor.createUi('Text', 'b');
+  expect(parentOf(editor.state.selection[0]!).id).toBe(world.id);
+  // Of the selected bar the canvas is in the world, and this is for the screen
+  editor.createUi('Text');
+  expect(parentOf(editor.state.selection[0]!).id).toBe(canvas.id);
+  editor.undo();
+  editor.undo();
+  editor.undo();
+  expect(scene().entities.has(world.id)).toBe(false);
 });

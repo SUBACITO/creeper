@@ -1,7 +1,11 @@
+import { ANIMATOR_COMPONENT, ANIMATOR_SCHEMA } from './animator';
+import { AUDIO_COMPONENT, AUDIO_SCHEMA } from './audio';
 import { LIGHT_COMPONENT, LIGHT_SCHEMA, MATERIAL_COMPONENT, MATERIAL_SCHEMA } from './looks';
+import { NETWORK_SCHEMAS } from './net';
 import { PHYSICS } from './physics';
 import type { ComponentSchema } from './schema';
 import { SHAPE_COMPONENT, SHAPE_SCHEMA } from './shapes';
+import { CANVAS_COMPONENT, CANVAS_SCHEMA, UI_COMPONENT, UI_SCHEMA } from './ui';
 import type { Transform } from './transform';
 
 /** Makes an object a camera. The game shows what the first one that is on sees. */
@@ -27,5 +31,10 @@ export const BUILT_IN: Readonly<Record<string, ComponentSchema>> = {
   [MATERIAL_COMPONENT]: MATERIAL_SCHEMA,
   [LIGHT_COMPONENT]: LIGHT_SCHEMA,
   [CAMERA_COMPONENT]: CAMERA_SCHEMA,
+  [ANIMATOR_COMPONENT]: ANIMATOR_SCHEMA,
+  [AUDIO_COMPONENT]: AUDIO_SCHEMA,
+  [CANVAS_COMPONENT]: CANVAS_SCHEMA,
+  [UI_COMPONENT]: UI_SCHEMA,
   ...PHYSICS,
+  ...NETWORK_SCHEMAS,
 };

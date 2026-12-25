@@ -1,6 +1,8 @@
-import { DockviewReact, type DockviewApi, type DockviewReadyEvent, type IDockviewPanelProps } from 'dockview-react';
+import { DockviewDefaultTab, DockviewReact, type DockviewApi, type DockviewReadyEvent, type IDockviewPanelHeaderProps, type IDockviewPanelProps } from 'dockview-react';
+import { Folder, Globe, Workflow, Layers, SlidersHorizontal, SquareTerminal, Video, type LucideIcon } from 'lucide-react';
 import { Fragment, type FunctionComponent, type ReactNode } from 'react';
 import { PanelBoundary } from './components/PanelBoundary';
+import { AnimatorPanel } from './panels/AnimatorPanel';
 import { ConsolePanel } from './panels/ConsolePanel';
 import { HierarchyPanel } from './panels/HierarchyPanel';
 import { InspectorPanel } from './panels/InspectorPanel';
@@ -9,23 +11,24 @@ import { ScenePanel } from './panels/ScenePanel';
 import { ViewportPanel } from './panels/ViewportPanel';
 import { useEditorState } from './services';
 
-const STORAGE_KEY = 'creeper.layout.v1';
+const STORAGE_KEY = 'creeper.layout.v2';
 
 const PANELS = {
-  viewport: { title: 'Scene', component: ViewportPanel },
-  hierarchy: { title: 'Hierarchy', component: HierarchyPanel },
-  inspector: { title: 'Inspector', component: InspectorPanel },
-  scene: { title: 'Scene settings', component: ScenePanel },
-  assets: { title: 'Project', component: ProjectPanel },
-  console: { title: 'Console', component: ConsolePanel },
-} satisfies Record<string, { title: string; component: FunctionComponent }>;
+  viewport: { title: 'Scene', icon: Video, component: ViewportPanel },
+  hierarchy: { title: 'Hierarchy', icon: Layers, component: HierarchyPanel },
+  inspector: { title: 'Inspector', icon: SlidersHorizontal, component: InspectorPanel },
+  scene: { title: 'Scene settings', icon: Globe, component: ScenePanel },
+  assets: { title: 'Project', icon: Folder, component: ProjectPanel },
+  console: { title: 'Console', icon: SquareTerminal, component: ConsolePanel },
+  animator: { title: 'Animator', icon: Workflow, component: AnimatorPanel },
+} satisfies Record<string, { title: string; icon: LucideIcon; component: FunctionComponent }>;
 
 export type PanelId = keyof typeof PANELS;
 export const PANEL_IDS = Object.keys(PANELS) as PanelId[];
 export const panelTitle = (id: PanelId) => PANELS[id].title;
 
 /** Changes made while playing would not reach the running copy. */
-const EDITING_PANELS: ReadonlySet<PanelId> = new Set(['hierarchy', 'inspector', 'scene', 'assets']);
+const EDITING_PANELS: ReadonlySet<PanelId> = new Set(['hierarchy', 'inspector', 'scene', 'assets', 'animator']);
 
 function LockedWhilePlaying({ children }: { children: ReactNode }) {
   const playing = useEditorState((s) => s.play !== 'stopped');
@@ -39,6 +42,12 @@ const components: Record<string, FunctionComponent<IDockviewPanelProps>> = Objec
     return [id, () => <PanelBoundary><Locked><Panel /></Locked></PanelBoundary>];
   }),
 );
+
+function Tab(props: IDockviewPanelHeaderProps) {
+  const Icon = PANELS[props.api.id as PanelId]?.icon;
+  return <div className="dock-tab">{Icon && <Icon size={14} />}<DockviewDefaultTab {...props} /></div>;
+}
+
 const theme = { name: 'creeper', className: 'dockview-theme-dark dock-theme', colorScheme: 'dark' } as const;
 
 const MIN_WIDTH: Partial<Record<PanelId, number>> = { hierarchy: 170, inspector: 260, scene: 260 };
@@ -48,17 +57,26 @@ const panel = (id: PanelId) => ({ id, component: id, title: PANELS[id].title, mi
 export function resetLayout(api: DockviewApi): void {
   api.clear();
   api.addPanel(panel('viewport'));
-  api.addPanel({ ...panel('assets'), position: { referencePanel: 'viewport', direction: 'below' }, initialHeight: 230 });
+  api.addPanel({ ...panel('assets'), position: { referencePanel: 'viewport', direction: 'below' }, initialHeight: 250 });
   api.addPanel({ ...panel('console'), position: { referencePanel: 'assets', direction: 'within' }, inactive: true });
-  api.addPanel({ ...panel('hierarchy'), position: { referencePanel: 'viewport', direction: 'left' }, initialWidth: 250 });
-  api.addPanel({ ...panel('inspector'), position: { direction: 'right' }, initialWidth: 300 });
+  api.addPanel({ ...panel('hierarchy'), position: { direction: 'right' }, initialWidth: 340 });
+  api.addPanel({ ...panel('inspector'), position: { referencePanel: 'hierarchy', direction: 'below' }, initialHeight: Math.round(api.height * 0.62) });
   api.addPanel({ ...panel('scene'), position: { referencePanel: 'inspector', direction: 'within' }, inactive: true });
+}
+
+/** Opens a panel, or brings it to the front. */
+export function showPanel(api: DockviewApi, id: PanelId): void {
+  const open = api.getPanel(id);
+  if (open) open.api.setActive();
+  else togglePanel(api, id);
 }
 
 export function togglePanel(api: DockviewApi, id: PanelId): void {
   const open = api.getPanel(id);
-  if (open) open.api.close();
-  else api.addPanel({ ...panel(id), position: { direction: id === 'assets' || id === 'console' ? 'below' : 'right' }, initialWidth: 300, initialHeight: 230 });
+  if (open) return open.api.close();
+  const beside = ['assets', 'console'].find((other) => api.getPanel(other));
+  if (id === 'animator' && beside) api.addPanel({ ...panel(id), position: { referencePanel: beside, direction: 'within' } });
+  else api.addPanel({ ...panel(id), position: { direction: id === 'assets' || id === 'console' || id === 'animator' ? 'below' : 'right' }, initialWidth: 300, initialHeight: 230 });
 }
 
 export function Dock({ onReady }: { onReady: (api: DockviewApi) => void }) {
@@ -75,5 +93,5 @@ export function Dock({ onReady }: { onReady: (api: DockviewApi) => void }) {
     api.onDidLayoutChange(() => localStorage.setItem(STORAGE_KEY, JSON.stringify(api.toJSON())));
     onReady(api);
   };
-  return <DockviewReact className="dock" theme={theme} components={components} onReady={ready} />;
+  return <DockviewReact className="dock" theme={theme} components={components} defaultTabComponent={Tab} onReady={ready} />;
 }

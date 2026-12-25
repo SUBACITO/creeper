@@ -21,6 +21,8 @@ export interface Entity {
   /** Names of the nodes between the parent entity and this one, when they are not entities themselves. */
   readonly attachPath: readonly string[];
   readonly assetUrl: string | null;
+  /** Name of the prefab a group is an instance of. Its components are only the fields it changes. */
+  readonly prefab: string | null;
   readonly transform: Transform;
   readonly visible: boolean;
   readonly isStatic: boolean;
@@ -35,6 +37,8 @@ export interface Entity {
 
 export interface SceneDocument {
   readonly name: string;
+  /** The file is a prefab, not a scene. */
+  readonly prefab?: boolean;
   readonly version: number;
   readonly entities: ReadonlyMap<EntityId, Entity>;
   /** Scene-level settings such as `sky`, by name. */
@@ -50,6 +54,7 @@ export function createEntity(values: Pick<Entity, 'id' | 'kind' | 'name'> & Part
     parentId: null,
     attachPath: [],
     assetUrl: null,
+    prefab: null,
     transform: IDENTITY,
     visible: true,
     isStatic: false,
@@ -187,6 +192,7 @@ export function addEntity(scene: SceneDocument, entity: Entity): SceneDocument {
   if (entity.parentId) {
     const parent = requireEntity(scene, entity.parentId);
     if (parent.kind === 'override' && entity.kind !== 'override') throw new SceneError('Objects cannot be placed inside a model node');
+    if (parent.prefab) throw new SceneError(`Open the prefab ${parent.prefab} to put something inside it`);
   }
   const name = entity.kind === 'override' ? entity.name : uniqueName(scene, entity.parentId, entity.name);
   return withEntities(scene, [{ ...entity, name }]);
@@ -205,7 +211,7 @@ export function canReparent(scene: SceneDocument, id: EntityId, parentId: Entity
   if (parentId === null) return true;
   const parent = scene.entities.get(parentId);
   if (!parent) return false;
-  return [parent, ...ancestorsOf(scene, parentId)].every((a) => a.kind !== 'override' && a.id !== id);
+  return [parent, ...ancestorsOf(scene, parentId)].every((a) => a.kind !== 'override' && !a.prefab && a.id !== id);
 }
 
 /** Move entities under another parent without moving them in the world. */

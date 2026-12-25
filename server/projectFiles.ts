@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { isImage, type Asset } from '../src/domain/project';
+import { isImage, isSound, type Asset } from '../src/domain/project';
 import type { ProjectFolder } from './projects';
 
 export class HttpError extends Error {
@@ -16,7 +16,7 @@ export const MODEL_FILE = /\.(glb|gltf)$/i;
 const revisionOf = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 16);
 
 /** Files scenes can use. */
-const isAsset = (file: string) => MODEL_FILE.test(file) || isImage(file);
+const isAsset = (file: string) => MODEL_FILE.test(file) || isImage(file) || isSound(file);
 
 /** Whether the contents are what the name says. */
 function isGenuine(name: string, body: Buffer): boolean {
@@ -24,6 +24,10 @@ function isGenuine(name: string, body: Buffer): boolean {
   if (/\.glb$/i.test(name)) return body.length >= 12 && start.startsWith('glTF');
   if (/\.png$/i.test(name)) return start.startsWith('\x89PNG');
   if (/\.webp$/i.test(name)) return start.startsWith('RIFF') && start.endsWith('WEBP');
+  if (/\.wav$/i.test(name)) return start.startsWith('RIFF') && start.endsWith('WAVE');
+  if (/\.ogg$/i.test(name)) return start.startsWith('OggS');
+  // An MP3 begins with its title, or with sound at once
+  if (/\.mp3$/i.test(name)) return start.startsWith('ID3') || (body[0] === 0xff && (body[1]! & 0xe0) === 0xe0);
   return start.startsWith('\xff\xd8\xff');
 }
 
@@ -63,28 +67,43 @@ function mentions(components: unknown, url: string): boolean {
   return Object.values(components ?? {}).some((data) => Object.values(data ?? {}).includes(url));
 }
 
+export const PREFAB_SUFFIX = '.prefab.json';
+
 /** Reads and writes the scene and model files of one game. */
 export class ProjectFiles {
-  constructor(private readonly folder: ProjectFolder) {}
+  private readonly dir: string;
+  private readonly suffix: string;
+  /** For messages. */
+  private readonly what: string;
+
+  /** Prefabs are the same kind of file as scenes, in another folder. */
+  constructor(private readonly folder: ProjectFolder, prefabs = false) {
+    this.dir = prefabs ? folder.prefabsDir : folder.scenesDir;
+    this.suffix = prefabs ? PREFAB_SUFFIX : folder.sceneSuffix;
+    this.what = prefabs ? 'Prefab' : 'Scene';
+  }
 
   private scenePath(name: string): string {
-    if (!SCENE_NAME.test(name)) throw new HttpError(400, 'Scene names may only use letters, digits, - and _');
-    return path.join(this.folder.scenesDir, `${name}${this.folder.sceneSuffix}`);
+    if (!SCENE_NAME.test(name)) throw new HttpError(400, `${this.what} names may only use letters, digits, - and _`);
+    return path.join(this.dir, `${name}${this.suffix}`);
   }
 
   async listScenes(): Promise<string[]> {
-    const { sceneSuffix, scenesDir } = this.folder;
-    const files = await readdirIfExists(scenesDir);
-    return files.filter((f) => f.endsWith(sceneSuffix)).map((f) => f.slice(0, -sceneSuffix.length)).sort();
+    const files = await readdirIfExists(this.dir);
+    return files.filter((f) => f.endsWith(this.suffix)).map((f) => f.slice(0, -this.suffix.length)).sort();
+  }
+
+  async readAll(): Promise<{ name: string; data: unknown; revision: string }[]> {
+    return Promise.all((await this.listScenes()).filter((name) => SCENE_NAME.test(name)).map(async (name) => ({ name, ...await this.readScene(name) })));
   }
 
   async readScene(name: string): Promise<{ data: unknown; revision: string }> {
     const text = await readIfExists(this.scenePath(name));
-    if (text === null) throw new HttpError(404, `Scene "${name}" does not exist`);
+    if (text === null) throw new HttpError(404, `${this.what} "${name}" does not exist`);
     try {
       return { data: JSON.parse(text), revision: revisionOf(text) };
     } catch {
-      throw new HttpError(422, `Scene "${name}" is not valid JSON`);
+      throw new HttpError(422, `${this.what} "${name}" is not valid JSON`);
     }
   }
 
@@ -92,7 +111,7 @@ export class ProjectFiles {
     const file = this.scenePath(name);
     const current = await readIfExists(file);
     if (revision !== null && (current === null || revisionOf(current) !== revision)) {
-      throw new HttpError(409, `Scene "${name}" was changed outside the editor`);
+      throw new HttpError(409, `${this.what} "${name}" was changed outside the editor`);
     }
     let text = `${JSON.stringify(data, null, 2)}\n`;
     if (current?.includes('\r\n')) text = text.replaceAll('\n', '\r\n'); // keep the file's line endings
@@ -100,13 +119,13 @@ export class ProjectFiles {
     return revisionOf(text);
   }
 
-  async createScene(name: string): Promise<void> {
+  async createScene(name: string, data: unknown = { version: 1, name, objects: [] }): Promise<void> {
     const file = this.scenePath(name);
-    await fs.mkdir(this.folder.scenesDir, { recursive: true });
+    await fs.mkdir(this.dir, { recursive: true });
     try {
-      await fs.writeFile(file, `${JSON.stringify({ version: 1, name, objects: [] }, null, 2)}\n`, { flag: 'wx' });
+      await fs.writeFile(file, `${JSON.stringify(data, null, 2)}\n`, { flag: 'wx' });
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw new HttpError(409, `Scene "${name}" already exists`);
+      if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw new HttpError(409, `${this.what} "${name}" already exists`);
       throw error;
     }
   }
@@ -137,14 +156,14 @@ export class ProjectFiles {
 
   private modelPath(url: string): string {
     const prefix = `${this.folder.assetsUrl}/`;
-    if (!url.startsWith(prefix) || !isAsset(url)) throw new HttpError(400, 'Not a model or picture of this project');
+    if (!url.startsWith(prefix) || !isAsset(url)) throw new HttpError(400, 'Not a model, picture or sound of this project');
     return this.assetPath(url.slice(prefix.length));
   }
 
   /** Goes into `target` when that is a folder of models, else into the folder for imports. */
   async importAsset(fileName: string, body: Buffer, target: string | null = null): Promise<Asset> {
     const safe = path.basename(fileName).replace(/[^a-z0-9._-]/gi, '_');
-    if (!/\.glb$/i.test(safe) && !isImage(safe)) throw new HttpError(400, 'Only .glb models and .png, .jpg or .webp pictures can be imported');
+    if (!/\.glb$/i.test(safe) && !isImage(safe) && !isSound(safe)) throw new HttpError(400, 'Only .glb models, .png, .jpg or .webp pictures and .mp3, .ogg or .wav sounds can be imported');
     if (!isGenuine(safe, body)) throw new HttpError(400, `The file is not a valid ${path.extname(safe).slice(1).toUpperCase()}`);
     const within = target === null ? '..' : path.relative(this.folder.assetsDir, target);
     const usable = within !== '..' && !within.startsWith(`..${path.sep}`) && !path.isAbsolute(within);

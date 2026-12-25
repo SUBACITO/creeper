@@ -5,11 +5,16 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "server": "bun net/main.ts",
     "typecheck": "tsc --noEmit",
     "test": "bun test tests",
     "check": "bun run typecheck && bun run test"
   },
   "dependencies": {
+    "@colyseus/core": "0.18",
+    "@colyseus/schema": "5",
+    "@colyseus/sdk": "0.18",
+    "@colyseus/ws-transport": "0.18",
     "@dimforge/rapier3d-compat": "^0.21.0",
     "dockview-react": "^8.11.1",
     "lucide-react": "^1.96.0",

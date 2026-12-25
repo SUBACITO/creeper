@@ -111,6 +111,17 @@ export class Body {
     this.raw.setAngvel(value, true);
   }
 
+  /** @internal Another player moves it: it follows its object instead of falling. */
+  set remote(value: boolean) {
+    if (value && !this.raw.isKinematic()) this.wasDynamic = true;
+    if (!this.wasDynamic) return;
+    // RigidBodyType: 0 is dynamic, 2 kinematic by position
+    this.raw.setBodyType(value ? 2 : 0, true);
+    if (!value) this.wasDynamic = false;
+  }
+
+  private wasDynamic = false;
+
   /** Push during the next step, in newtons. For a steady push call it from every `fixedUpdate`. */
   addForce(force: Vector3): void {
     this.raw.addForce(force, true);

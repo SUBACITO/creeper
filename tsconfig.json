@@ -32,6 +32,8 @@
     "src",
     "runtime",
     "server",
+    "player",
+    "net",
     "tests",
     "vite.config.ts"
   ]

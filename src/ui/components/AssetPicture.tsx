@@ -3,6 +3,8 @@ import { useEditorState, useServices } from '../services';
 
 /** What a dragged file of the project carries: its URL. */
 export const ASSET_DRAG_TYPE = 'application/x-creeper-asset';
+/** Carries the name of a prefab. */
+export const PREFAB_DRAG_TYPE = 'application/x-creeper-prefab';
 
 /** Drawn once it scrolls into view. */
 export function AssetPicture({ url, fallback }: { url: string; fallback: ReactNode }) {

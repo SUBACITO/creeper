@@ -1,20 +1,27 @@
-import { Group, HemisphereLight, MathUtils, PerspectiveCamera, TextureLoader, type Light, type Object3D } from 'three';
+import { Group, HemisphereLight, MathUtils, PerspectiveCamera, TextureLoader, type Light, type Object3D, type Quaternion, Vector3 } from 'three';
+import { ANIMATOR, Animator, animatedPart } from './animator';
+import { AUDIO_SOURCE, Sounds, type LoadSound, type PlayOptions, type Sound } from './audio';
 import { CAMERA, aimCamera } from './camera';
 import { Input } from './input';
 import { LIGHT, Lighting, applyAmbient, enableShadows } from './lights';
+import { Net, type NetSpawn, type NetTransport } from './net';
 import { MATERIAL, Painter, type LoadTexture, type Painting } from './materials';
 import { FIXED_STEP, Physics, needsPhysics, type ContactKind } from './physics';
+import { expandPrefabs, type Prefabs } from './prefab';
+import { CANVAS, Overlay, UI, type UiElement } from './ui';
 import { SHAPE, createShape } from './shapes';
 import { assignFields, type Script, type ScriptClass } from './script';
 
 type Triple = readonly [number, number, number];
 
 /** What the runtime reads from an entry of a scene file. */
-interface SceneEntry {
+export interface SceneEntry {
   readonly name: string;
   readonly path?: string;
   readonly isEmpty?: boolean;
   readonly assetUrl?: string;
+  /** Name of the prefab this object is an instance of. */
+  readonly prefab?: string;
   readonly visible?: boolean;
   readonly tag?: string;
   readonly layer?: string;
@@ -36,6 +43,23 @@ export interface GameOptions {
   loadModel(url: string): Promise<Object3D>;
   /** Pictures of Material components. By default the URL in the scene file is loaded as it is. */
   readonly loadTexture?: LoadTexture;
+  /** Sounds of Audio Source components and `playSound`. By default the URL is loaded as it is. */
+  readonly loadSound?: LoadSound;
+  /** Where the UI goes: something with a position that has the canvas in it. By default the page. */
+  readonly screen?: HTMLElement;
+  /** Address of a picture in the UI. By default the URL in the scene file. */
+  hrefOf?(url: string): string | null;
+  /** Prefab files by name. */
+  readonly prefabs?: Prefabs;
+  /** Read a scene file, for `game.loadScene`. */
+  loadScene?(name: string): Promise<SceneData>;
+  /** Called when `game.loadScene` has replaced the scene: the sky and the light around the game may have to change. */
+  onScene?(data: SceneData, name: string): void;
+  /** How to reach other players. Without it the game is for one. */
+  readonly net?: NetTransport;
+  /** Name of the game and of the scene it starts with, for playing together. */
+  readonly title?: string;
+  readonly scene?: string;
   /** Script classes by component name. */
   readonly scripts: Readonly<Record<string, ScriptClass>>;
   readonly camera?: PerspectiveCamera;
@@ -43,6 +67,29 @@ export interface GameOptions {
   /** Objects the game builds in code for a component. Return null for the others. */
   build?(componentType: string, data: unknown): Promise<Object3D> | null;
   onError?(message: string, error: unknown): void;
+}
+
+export interface SpawnOptions {
+  readonly position?: Vector3;
+  readonly quaternion?: Quaternion;
+  /** The scene itself when left out. */
+  readonly parent?: Object3D;
+  /** Make it for all players even without a Network Object. */
+  readonly shared?: boolean;
+}
+
+/** An entry of a scene file and what was built for it. */
+interface Built {
+  readonly entry: SceneEntry;
+  readonly path: readonly string[];
+  object: Object3D | null;
+}
+
+interface Part {
+  readonly root: Object3D;
+  readonly items: readonly Built[];
+  /** Objects the file owns; the rest are nodes of a model. */
+  readonly owned: ReadonlySet<Object3D>;
 }
 
 interface Running {
@@ -75,34 +122,48 @@ export class Game {
   private running: Running[] = [];
   private engine: Physics | null = null;
   private readonly lighting = new Lighting();
-  private readonly painter: Painter;
+  private lights: { object: Object3D; data: unknown }[] = [];
+  private everywhere: HemisphereLight | null = null;
+  /** By the object whose content they paint. */
+  private readonly painters = new Map<Object3D, Painter>();
+  private readonly sounds: Sounds;
+  private readonly overlay: Overlay;
+  private canvases: { object: Object3D; data: unknown }[] = [];
+  private interfaces: { object: Object3D; data: unknown }[] = [];
+  /** How fast time goes for scripts, physics and animations. 0 is a pause: `update` still runs, with a `dt` of 0. */
+  timeScale = 1;
+  private readonly animators = new Map<Object3D, Animator>();
+  /** The room and the players, when playing together. */
+  readonly net: Net;
+  readonly title: string;
+  /** Name of the scene that is loaded, or empty. */
+  sceneName: string;
+  /** Yours to use. Unlike objects and scripts it stays when another scene is loaded. */
+  readonly shared: Record<string, unknown> = {};
+  /** Changes when the scene goes away, so that work still under way for it can tell. */
+  private epoch = 0;
+  private opening = false;
+  private queue: Promise<void> = Promise.resolve();
   /** Seconds that physics is behind the game. */
   private behind = 0;
 
   constructor(private readonly options: GameOptions) {
     this.camera = options.camera ?? new PerspectiveCamera(55, 1, 0.1, 4000);
     this.input = options.input ?? new Input();
-    this.painter = new Painter({
-      loadTexture: options.loadTexture ?? ((url) => new TextureLoader().loadAsync(url)),
-      onError: (message, error) => this.report(message, error),
+    this.sounds = new Sounds(this.camera, this.root, options.loadSound, (message, error) => this.report(message, error));
+    this.overlay = new Overlay({ hrefOf: options.hrefOf, onClick: (element) => this.click(element),
+      onInput: ({ object, text }) => this.each((script) => { if (script.object === object) return script.onInput(text); }),
+      onSubmit: ({ object, text }) => this.each((script) => { if (script.object === object) return script.onSubmit(text); }),
     });
+    this.title = options.title ?? 'game';
+    this.sceneName = options.scene ?? '';
+    this.net = new Net(this, options.net);
   }
 
   /** Rays, bodies and characters. Only a scene with a collider, Rigidbody or Character Controller has it. */
   get physics(): Physics {
     if (!this.engine) throw new Error('the scene has no physics: add a collider to an object first');
     return this.engine;
-  }
-
-  /** @internal */
-  async startPhysics(entries: readonly { object: Object3D; components: Readonly<Record<string, unknown>> }[]): Promise<void> {
-    this.engine = await Physics.load({
-      contact: (kind, entered, object, other) => this.contact(kind, entered, object, other),
-      report: (message, error) => this.report(message, error),
-    });
-    this.root.updateMatrixWorld(true);
-    this.engine.build(entries);
-    this.engine.settle();
   }
 
   /** Object at a path such as `Town/House`, or null. */
@@ -120,7 +181,7 @@ export class Game {
 
   /** Whether the scene has lights of its own. Without any, the program around the game has to light it. */
   get lit(): boolean {
-    return this.lighting.any;
+    return this.everywhere !== null;
   }
 
   /** The three.js light of an object with a Light component, or null. */
@@ -128,23 +189,119 @@ export class Game {
     return this.lighting.lightOf(object);
   }
 
-  /** @internal */
-  async dress(lights: readonly { object: Object3D; data: unknown }[], ambient: unknown, paintings: readonly Painting[], isApart: (node: Object3D) => boolean): Promise<void> {
-    const painted = this.painter.sync(paintings, isApart);
-    this.lighting.sync(lights);
-    if (this.lit) {
-      const everywhere = new HemisphereLight();
-      applyAmbient(everywhere, ambient);
-      enableShadows(this.root);
-      this.root.add(everywhere);
-    }
-    await painted;
+  /** The sound of an object with an Audio Source, or null. */
+  audio(object: Object3D): Sound | null {
+    return this.sounds.of(object);
+  }
+
+  /** Play a sound once, over whatever else plays. */
+  playSound(url: string, options: PlayOptions = {}): void {
+    this.sounds.play(url, options);
+  }
+
+  /** Loudness of the whole game, 0 to 1. */
+  get volume(): number {
+    return this.sounds.volume;
+  }
+
+  set volume(value: number) {
+    this.sounds.volume = value;
+  }
+
+  /** The text, button, bar or other UI of an object, or null. Hide it with `object.visible`. */
+  ui(object: Object3D): UiElement | null {
+    return this.overlay.of(object);
+  }
+
+  /** The states of an object with an Animator, or null. */
+  animator(object: Object3D): Animator | null {
+    return this.animators.get(object) ?? null;
   }
 
   async loadModel(url: string): Promise<Object3D> {
     const model = await this.options.loadModel(url);
     if (this.lit) enableShadows(model);
     return model;
+  }
+
+  /**
+   * Make a new instance of a prefab. Its models load only the first time.
+   * When the scene is replaced meanwhile, the object is not put in the new one.
+   */
+  async instantiate(prefab: string, { position, quaternion, parent = this.root, shared = false }: SpawnOptions = {}): Promise<Object3D> {
+    return this.make(prefab, { position, quaternion, parent }, this.net.spawnFor(prefab, shared));
+  }
+
+  /** @internal An instance another player made. */
+  async spawnShared(spawn: NetSpawn, t: readonly number[]): Promise<void> {
+    const position = new Vector3().fromArray(t.length === 10 ? t : [0, 0, 0]);
+    const object = await this.make(spawn.prefab, { position, parent: this.root }, spawn);
+    if (t.length === 10) object.quaternion.fromArray(t, 3);
+  }
+
+  private async make(prefab: string, { position, quaternion, parent = this.root }: Omit<SpawnOptions, 'shared'>, spawn: NetSpawn | null): Promise<Object3D> {
+    const prefabs = this.options.prefabs ?? {};
+    if (!Object.hasOwn(prefabs, prefab)) throw new Error(`there is no prefab "${prefab}"`);
+    const { epoch } = this;
+    const holder = new Group();
+    const part = await this.assemble(this.expand({ objects: [{ name: prefab, prefab, isEmpty: true }] }), holder);
+    const object = holder.children[0]!;
+    if (position) object.position.copy(position);
+    if (quaternion) object.quaternion.copy(quaternion);
+    if (this.lit) enableShadows(object);
+    // By now the scene may be gone, or the object it goes in
+    const isWanted = () => epoch === this.epoch && (parent === this.root || isInside(parent, this.root));
+    await this.activate(part, isWanted, () => parent.add(object), { spawn, object });
+    return object;
+  }
+
+  /**
+   * Replace everything by another scene of the project. The scripts of this one are destroyed;
+   * `shared`, `time` and `input` stay.
+   */
+  loadScene(name: string): Promise<void> {
+    if (this.net.connected && name !== this.sceneName) return this.net.follow(name);
+    return this.changeScene(name);
+  }
+
+  /** @internal */
+  changeScene(name: string): Promise<void> {
+    this.queue = this.queue.then(async () => {
+      const { epoch } = this;
+      try {
+        if (!this.options.loadScene) throw new Error('this game was not told where its scenes are');
+        const data = await this.options.loadScene(name);
+        if (epoch !== this.epoch) return;
+        this.net.clearScene();
+        this.clear();
+        this.sceneName = name;
+        await this.open(data);
+        if (!this.opening) this.options.onScene?.(data, name);
+      } catch (error) {
+        this.report(`Could not load the scene ${name}: ${messageOf(error)}`, error);
+      }
+    });
+    return this.queue;
+  }
+
+  /** @internal Build the objects of a scene file and put their scripts on them. */
+  async open(data: SceneData): Promise<void> {
+    const { epoch } = this;
+    this.opening = true;
+    const part = await this.assemble(this.expand(data), this.root);
+    if (epoch !== this.epoch) return;
+    await this.activate(part, () => epoch === this.epoch, () => {
+      if (!this.lights.length) return;
+      this.everywhere = new HemisphereLight();
+      applyAmbient(this.everywhere, data.lighting);
+      enableShadows(this.root);
+      this.root.add(this.everywhere);
+    });
+    if (epoch === this.epoch) this.opening = false;
+  }
+
+  private expand(data: SceneData): SceneData {
+    return expandPrefabs(data, this.options.prefabs ?? {}, (message) => this.report(message, new Error(message)));
   }
 
   addScript<T extends Script>(object: Object3D, Class: ScriptClass<T>, values: Readonly<Record<string, unknown>> = {}, type = Class.name): T | null {
@@ -173,16 +330,41 @@ export class Game {
     const gone = this.running.filter(({ script }) => below.has(script.object));
     this.running = this.running.filter((entry) => !gone.includes(entry));
     for (const entry of gone) this.finish(entry);
+    this.net.removed(below);
     this.engine?.remove(below);
+    this.sounds.remove(below);
+    for (const [target, animator] of [...this.animators]) {
+      if (!below.has(target)) continue;
+      this.animators.delete(target);
+      animator.dispose();
+    }
+    if ([...this.interfaces, ...this.canvases].some((item) => below.has(item.object))) {
+      this.interfaces = this.interfaces.filter((item) => !below.has(item.object));
+      this.canvases = this.canvases.filter((item) => !below.has(item.object));
+      this.overlay.sync(this.interfaces, this.canvases);
+    }
+    if (this.lights.some((light) => below.has(light.object))) {
+      this.lights = this.lights.filter((light) => !below.has(light.object));
+      this.lighting.sync(this.lights);
+    }
+    for (const [target, painter] of [...this.painters]) {
+      if (!below.has(target)) continue;
+      this.painters.delete(target);
+      painter.dispose();
+    }
     if (this.cameraObject && below.has(this.cameraObject)) this.cameraObject = null;
     object.removeFromParent();
   }
 
-  update(dt: number): void {
+  update(elapsed: number): void {
+    if (this.opening) return this.input.endFrame();
+    const dt = elapsed * this.timeScale;
     this.time += dt;
+    // A pause stops this player only, not the others
+    this.net.receiveState();
     // Copies: scripts may add and remove scripts
     for (const entry of [...this.running]) {
-      if (entry.started || !entry.script.enabled || !this.running.includes(entry)) continue;
+      if (entry.started || !entry.script.enabled || !this.running.includes(entry) || !this.net.runs(entry.script.object)) continue;
       entry.started = true;
       this.run(entry, () => entry.script.start());
     }
@@ -198,22 +380,48 @@ export class Game {
       this.engine.frame = Math.max(dt, 1e-3);
     }
     this.each((script) => script.update(dt));
+    for (const animator of this.animators.values()) animator.update(dt);
+    this.net.sendState(elapsed);
     this.input.endFrame();
     // After the scripts, so the view does not lag a frame behind what it follows
     if (this.cameraObject) aimCamera(this.camera, this.cameraObject, this.cameraObject.userData.camera);
     this.lighting.update(this.camera);
+    this.overlay.update(this.camera);
   }
 
   destroy(): void {
+    this.net.close();
+    this.clear();
+    this.sounds.dispose();
+    this.overlay.dispose();
+    this.input.stop();
+    this.root.removeFromParent();
+  }
+
+  /** Take everything out of the scene. */
+  private clear(): void {
+    this.epoch++;
+    this.opening = false;
     const { running } = this;
     this.running = [];
     for (const entry of running) this.finish(entry);
     this.engine?.destroy();
     this.engine = null;
+    this.behind = 0;
+    this.timeScale = 1;
+    this.interfaces = [];
+    this.canvases = [];
+    this.overlay.sync([], []);
+    this.sounds.clear();
+    for (const animator of this.animators.values()) animator.dispose();
+    this.animators.clear();
+    this.lights = [];
     this.lighting.dispose();
-    this.painter.dispose();
-    this.input.stop();
-    this.root.removeFromParent();
+    this.everywhere = null;
+    for (const painter of this.painters.values()) painter.dispose();
+    this.painters.clear();
+    this.cameraObject = null;
+    this.root.clear();
   }
 
   report(message: string, error: unknown): void {
@@ -221,11 +429,196 @@ export class Game {
     else console.error(message, error);
   }
 
+  /** Build what a scene file or a prefab lists, below `root`. Nothing runs yet. */
+  private async assemble(data: SceneData, root: Object3D): Promise<Part> {
+    const { options } = this;
+    const attempt = async (what: string, load: () => Promise<Object3D> | null | undefined): Promise<Object3D | null> => {
+      try {
+        return await load() ?? null;
+      } catch (error) {
+        this.report(`Could not load ${what}: ${messageOf(error)}`, error);
+        return null;
+      }
+    };
+
+    // Objects the file owns. The rest of the entries change nodes inside a model.
+    const owned = new Map<string, Group>();
+    const items: Built[] = await Promise.all(data.objects.map(async (entry) => {
+      const path = pathOf(entry);
+      const key = path.join('/');
+      let object: Object3D | null = null;
+      if (entry.isEmpty || entry.assetUrl) {
+        const group = new Group();
+        group.name = entry.name;
+        object = group;
+        if (!owned.has(key)) owned.set(key, group);
+        const { assetUrl } = entry;
+        const model = assetUrl ? await attempt(assetUrl, () => options.loadModel(assetUrl)) : null;
+        if (model) {
+          group.add(...model.children);
+          group.animations = model.animations;
+        }
+      }
+      if (object) {
+        for (const [type, value] of Object.entries(entry.components ?? {})) {
+          const built = await attempt(type, () => options.build?.(type, value));
+          if (built) object.add(built);
+        }
+      }
+      return { entry, path, object };
+    }));
+
+    /** The node at a path, or its closest existing ancestor. */
+    const resolve = (path: readonly string[]): { node: Object3D; exact: boolean } => {
+      let depth = path.length;
+      while (depth > 0 && !owned.has(path.slice(0, depth).join('/'))) depth--;
+      let node: Object3D = owned.get(path.slice(0, depth).join('/')) ?? root;
+      for (const name of path.slice(depth)) {
+        const next = node.children.find((child) => nameOf(child) === name);
+        if (!next) return { node, exact: false };
+        node = next;
+      }
+      return { node, exact: true };
+    };
+
+    for (const { path, object } of items) if (object) resolve(path.slice(0, -1)).node.add(object);
+    for (const item of items) {
+      if (!item.object) {
+        const { node, exact } = resolve(item.path);
+        if (exact) item.object = node;
+      }
+      if (item.object) applyEntry(item.object, item.entry);
+    }
+    for (const path of data.deleted ?? []) {
+      const { node, exact } = resolve(path.split('/'));
+      if (exact && node !== root) node.removeFromParent();
+    }
+    for (const { entry, object } of items) if (object && entry.components && SHAPE in entry.components) object.add(createShape(entry.components[SHAPE]));
+    return { root, items, owned: new Set(owned.values()) };
+  }
+
+  /** Bring what was built to life. `attach` puts it in the scene. Does nothing when the scene is gone by then. */
+  private async activate({ root, items, owned }: Part, isWanted: () => boolean, attach: () => void, instance: { spawn: NetSpawn | null; object: Object3D } | null = null): Promise<void> {
+    const present = items.flatMap(({ entry, object, path }) =>
+      (object && isInside(object, root) ? [{ entry, object, path, components: entry.components ?? {} }] : []));
+    const having = (type: string) => present.flatMap((item) => (type in item.components ? [{ ...item, data: item.components[type] }] : []));
+
+    const paintings: Painting[] = having(MATERIAL).sort((a, b) => a.path.length - b.path.length)
+      .map(({ object, data, entry }) => ({ object, data, fromFile: !entry.isEmpty }));
+    if (paintings.length) {
+      const painter = new Painter({
+        loadTexture: this.options.loadTexture ?? ((url) => new TextureLoader().loadAsync(url)),
+        onError: (message, error) => this.report(message, error),
+      });
+      const target = root === this.root ? root : root.children[0]!;
+      this.painters.set(target, painter);
+      await painter.sync(paintings, (node) => owned.has(node));
+      if (!isWanted()) return this.dropPainter(target);
+    }
+
+    const solid = present.filter(({ components }) => needsPhysics(components));
+    if (solid.length && !this.engine) {
+      try {
+        const engine = await Physics.load({
+          contact: (kind, entered, object, other) => this.contact(kind, entered, object, other),
+          report: (message, error) => this.report(message, error),
+        });
+        // Several objects may have asked for it at once
+        if (!isWanted() || this.engine) engine.destroy();
+        else this.engine = engine;
+      } catch (error) {
+        this.report(`Could not start physics: ${messageOf(error)}`, error);
+      }
+    }
+    if (!isWanted()) return this.dropPainter(root.children[0]);
+
+    // From here on nothing waits, so no frame sees half an object
+    const lights = having(LIGHT);
+    this.lights.push(...lights.map(({ object, data }) => ({ object, data })));
+    attach();
+    if (lights.length) this.lighting.sync(this.lights);
+    if (this.engine && solid.length) {
+      this.root.updateMatrixWorld(true);
+      this.engine.build(solid);
+      // A step here would run the contacts of a game that is already going
+      if (root === this.root) this.engine.settle();
+    }
+    this.net.register(present, instance);
+    // The camera in the player of someone else is theirs
+    const foreign = instance?.spawn != null && instance.spawn.owner !== this.net.id;
+    for (const { object, data, entry } of having(CAMERA)) {
+      object.userData.camera = data;
+      if (foreign) continue;
+      if ((data as { enabled?: unknown } | null)?.enabled !== false && entry.visible !== false) this.cameraObject ??= object;
+    }
+    const interfaces = having(UI);
+    const canvases = having(CANVAS);
+    if (interfaces.length || canvases.length) {
+      this.canvases.push(...canvases.map(({ object, data }) => ({ object, data })));
+      this.interfaces.push(...interfaces.map(({ object, data }) => ({ object, data })));
+      this.overlay.sync(this.interfaces, this.canvases);
+      const { root } = this.overlay;
+      if (root && !root.parentNode) (this.options.screen ?? document.body).append(root);
+    }
+    for (const { object, data } of having(ANIMATOR)) {
+      if ((data as { enabled?: unknown } | null)?.enabled === false) continue;
+      const model = animatedPart(object);
+      const complain = (message: string) => this.report(`Animator on ${nameOf(object)}: ${message}`, new Error(message));
+      if (model) this.animators.set(object, new Animator(model, data, complain));
+      else complain('there is no model with animations on this object or inside it');
+    }
+    for (const { object, data } of having(AUDIO_SOURCE)) {
+      try {
+        this.sounds.add(object, data);
+      } catch (error) {
+        this.report(`Audio Source on ${nameOf(object)}: ${messageOf(error)}`, error);
+      }
+    }
+    for (const { object, components } of present) {
+      for (const [type, values] of Object.entries(components)) {
+        const Class = this.options.scripts[type];
+        if (Class) this.addScript(object, Class, (values ?? {}) as Record<string, unknown>, type);
+      }
+    }
+  }
+
+  private dropPainter(target: Object3D | undefined): void {
+    if (!target) return;
+    this.painters.get(target)?.dispose();
+    this.painters.delete(target);
+  }
+
   private each(action: (script: Script) => unknown): void {
     // A copy: scripts may add and remove scripts
     for (const entry of [...this.running]) {
-      if (entry.started && entry.script.enabled && this.running.includes(entry)) this.run(entry, () => action(entry.script));
+      if (entry.started && entry.script.enabled && this.running.includes(entry) && this.net.runs(entry.script.object)) this.run(entry, () => action(entry.script));
     }
+  }
+
+  /** @internal Call something on the scripts of an object, or on all of them. */
+  tell(object: Object3D | null, action: (script: Script) => unknown): void {
+    for (const entry of [...this.running]) {
+      if (!entry.script.enabled || !this.running.includes(entry)) continue;
+      if (object && !isInside(entry.script.object, object)) continue;
+      this.run(entry, () => action(entry.script));
+    }
+  }
+
+  /** @internal */
+  bodyOf(object: Object3D) {
+    return this.engine?.body(object) ?? null;
+  }
+
+  /** @internal Whether the root of a prefab has one of these components. */
+  prefabHas(prefab: string, types: readonly string[]): boolean {
+    if (!Object.hasOwn(this.options.prefabs ?? {}, prefab)) return false;
+    const [root] = this.expand({ objects: [{ name: prefab, prefab, isEmpty: true }] }).objects;
+    return types.some((type) => type in (root?.components ?? {}));
+  }
+
+  private click({ object, values }: UiElement): void {
+    this.each((script) => { if (script.object === object) return script.onClick(); });
+    if (values.goTo) void this.loadScene(values.goTo);
   }
 
   private contact(kind: ContactKind, entered: boolean, object: Object3D, other: Object3D): void {
@@ -274,95 +667,7 @@ function isInside(object: Object3D, root: Object3D): boolean {
 /** Build the objects of a scene file and put their scripts on them. */
 export async function createGame(data: SceneData, options: GameOptions): Promise<Game> {
   const game = new Game(options);
-  const attempt = async (what: string, load: () => Promise<Object3D> | null | undefined): Promise<Object3D | null> => {
-    try {
-      return await load() ?? null;
-    } catch (error) {
-      game.report(`Could not load ${what}: ${messageOf(error)}`, error);
-      return null;
-    }
-  };
-
-  // Objects the scene file owns. The rest of the entries change nodes inside a model.
-  const owned = new Map<string, Group>();
-  const entries = await Promise.all(data.objects.map(async (entry) => {
-    const path = pathOf(entry);
-    const key = path.join('/');
-    let object: Object3D | null = null;
-    if (entry.isEmpty || entry.assetUrl) {
-      const group = new Group();
-      group.name = entry.name;
-      object = group;
-      if (!owned.has(key)) owned.set(key, group);
-      const { assetUrl } = entry;
-      const model = assetUrl ? await attempt(assetUrl, () => options.loadModel(assetUrl)) : null;
-      if (model) {
-        group.add(...model.children);
-        group.animations = model.animations;
-      }
-    }
-    if (object) {
-      for (const [type, value] of Object.entries(entry.components ?? {})) {
-        const built = await attempt(type, () => options.build?.(type, value));
-        if (built) object.add(built);
-      }
-    }
-    return { entry, path, object };
-  }));
-
-  /** The node at a path, or its closest existing ancestor. */
-  const resolve = (path: readonly string[]): { node: Object3D; exact: boolean } => {
-    let depth = path.length;
-    while (depth > 0 && !owned.has(path.slice(0, depth).join('/'))) depth--;
-    let node: Object3D = owned.get(path.slice(0, depth).join('/')) ?? game.root;
-    for (const name of path.slice(depth)) {
-      const next = node.children.find((child) => nameOf(child) === name);
-      if (!next) return { node, exact: false };
-      node = next;
-    }
-    return { node, exact: true };
-  };
-
-  for (const { path, object } of entries) if (object) resolve(path.slice(0, -1)).node.add(object);
-  for (const item of entries) {
-    if (!item.object) {
-      const { node, exact } = resolve(item.path);
-      if (exact) item.object = node;
-    }
-    if (item.object) applyEntry(item.object, item.entry);
-  }
-  for (const path of data.deleted ?? []) {
-    const { node, exact } = resolve(path.split('/'));
-    if (exact && node !== game.root) node.removeFromParent();
-  }
-  for (const { entry, object } of entries) {
-    if (!object) continue;
-    for (const [type, values] of Object.entries(entry.components ?? {})) {
-      if (type === CAMERA) {
-        object.userData.camera = values;
-        const on = (values as { enabled?: unknown } | null)?.enabled !== false && entry.visible !== false;
-        if (on) game.cameraObject ??= object;
-      }
-      if (type === SHAPE) object.add(createShape(values));
-      const Class = options.scripts[type];
-      if (Class) game.addScript(object, Class, (values ?? {}) as Record<string, unknown>, type);
-    }
-  }
-  const having = (type: string) => entries.flatMap(({ entry, object, path }) =>
-    (object && type in (entry.components ?? {}) && isInside(object, game.root) ? [{ object, path, entry, data: entry.components![type] }] : []));
-  const apart = new Set<Object3D>(owned.values());
-  const paintings = having(MATERIAL).sort((a, b) => a.path.length - b.path.length)
-    .map(({ object, data, entry }) => ({ object, data, fromFile: !entry.isEmpty }));
-  await game.dress(having(LIGHT), data.lighting, paintings, (node) => apart.has(node));
-  const solid = entries.flatMap(({ entry: { components }, object }) =>
-    (object && components && needsPhysics(components) && isInside(object, game.root) ? [{ object, components }] : []));
-  if (solid.length) {
-    try {
-      await game.startPhysics(solid);
-    } catch (error) {
-      game.report(`Could not start physics: ${messageOf(error)}`, error);
-    }
-  }
+  await game.open(data);
   return game;
 }
 

@@ -2,6 +2,7 @@ import { Boxes, FolderOpen, Plus, X } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import type { ProjectSummary } from '../domain/project';
 import { FolderPicker } from './components/FolderPicker';
+import { Logo } from './components/Logo';
 import { useEditorState, useServices } from './services';
 
 type Page = 'list' | 'new' | 'open';
@@ -13,7 +14,8 @@ export function Hub() {
   if (loading) return <main className="hub"><p className="empty">Opening…</p></main>;
   return (
     <main className="hub">
-      <header>
+      <header className="hub-header">
+        <Logo size={26} />
         <strong className="brand">Creeper</strong>
         {page === 'list' && (
           <>
@@ -22,9 +24,11 @@ export function Hub() {
           </>
         )}
       </header>
-      {page === 'list' && <Projects />}
-      {page === 'new' && <NewProject onCancel={() => setPage('list')} />}
-      {page === 'open' && <OpenProject onCancel={() => setPage('list')} />}
+      <div className="hub-body">
+        {page === 'list' && <Projects />}
+        {page === 'new' && <NewProject onCancel={() => setPage('list')} />}
+        {page === 'open' && <OpenProject onCancel={() => setPage('list')} />}
+      </div>
     </main>
   );
 }
@@ -32,22 +36,27 @@ export function Hub() {
 function Projects() {
   const projects = useEditorState((s) => s.projects);
   if (!projects.length) return <p className="empty">No projects yet. Create one, or open a folder that has a creeper.json.</p>;
-  return <ul className="project-list">{projects.map((project) => <ProjectRow key={project.id} project={project} />)}</ul>;
+  return (
+    <>
+      <h2>Projects</h2>
+      <ul className="project-list">{projects.map((project) => <ProjectCard key={project.id} project={project} />)}</ul>
+    </>
+  );
 }
 
-function ProjectRow({ project }: { project: ProjectSummary }) {
+function ProjectCard({ project }: { project: ProjectSummary }) {
   const { editor } = useServices();
   const { id, name, path, error, lastOpened } = project;
   return (
     <li>
       <button type="button" className="project" disabled={error !== null} onClick={() => void editor.openProject(id)}>
-        <Boxes size={20} />
-        <span>
+        <span className="project-art"><Boxes size={40} strokeWidth={1.25} /></span>
+        <span className="project-text">
           <strong>{name}</strong>
-          <small>{path}</small>
+          <small className="project-path" title={path}>{path}</small>
+          <time dateTime={new Date(lastOpened).toISOString()}>{new Date(lastOpened).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}</time>
           {error && <small className="component-error">{error}</small>}
         </span>
-        <time dateTime={new Date(lastOpened).toISOString()}>{new Date(lastOpened).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}</time>
       </button>
       <button
         type="button" className="icon-button" title="Remove from this list. The folder stays on disk." aria-label={`Remove ${name} from the list`}
@@ -88,7 +97,7 @@ function OpenProject({ onCancel }: { onCancel: () => void }) {
   return (
     <div className="hub-page">
       <h2>Open project</h2>
-      <p className="hub-result">Click a project, shown in green. It is a folder with a creeper.json.</p>
+      <p className="hub-result">Click a project, shown in blue. It is a folder with a creeper.json.</p>
       <FolderPicker path={path} onChange={setPath} onProject={(folder) => void editor.openFolder(folder)} />
       <div className="dialog-actions">
         <button type="button" className="button" onClick={onCancel}>Cancel</button>

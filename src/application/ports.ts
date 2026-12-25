@@ -1,4 +1,5 @@
-import type { Asset, FolderListing, Project, ProjectEntry, ProjectList } from '../domain/project';
+import type { Asset, BuiltGame, FolderListing, Project, ProjectEntry, ProjectList } from '../domain/project';
+import type { Prefabs } from '../domain/prefab';
 import type { ComponentSchema } from '../domain/schema';
 import type { EntityId, SceneDocument } from '../domain/scene';
 import type { Transform, Vec3 } from '../domain/transform';
@@ -26,9 +27,13 @@ export interface ProjectGateway {
   listFolders(path: string): Promise<FolderListing>;
   listScenes(projectId: string): Promise<string[]>;
   loadScene(projectId: string, name: string): Promise<LoadedScene>;
-  /** Pass `null` as revision to overwrite whatever is on disk. */
+  /** Also saves prefabs. Pass `null` as revision to overwrite whatever is on disk. */
   saveScene(projectId: string, scene: SceneDocument, revision: string | null): Promise<string>;
   createScene(projectId: string, name: string): Promise<void>;
+  /** Every prefab of the project. */
+  loadPrefabs(projectId: string): Promise<LoadedScene[]>;
+  loadPrefab(projectId: string, name: string): Promise<LoadedScene>;
+  createPrefab(projectId: string, prefab: SceneDocument): Promise<void>;
   listAssets(projectId: string): Promise<Asset[]>;
   /** Everything in the project's folder; folders come before what is in them. */
   listFiles(projectId: string): Promise<ProjectEntry[]>;
@@ -40,6 +45,8 @@ export interface ProjectGateway {
   deleteAsset(projectId: string, url: string): Promise<void>;
   /** Names of the saved scenes that use the asset. */
   findAssetUsage(projectId: string, url: string): Promise<string[]>;
+  /** Make a folder a web server can show, from what is saved. */
+  build(projectId: string): Promise<BuiltGame>;
 }
 
 export interface ScriptInfo {
@@ -60,6 +67,12 @@ export interface ScriptCatalog {
   watch(listener: () => void): void;
 }
 
+/** What a running game can ask for. */
+export interface PlayWorld {
+  readonly prefabs: Prefabs;
+  loadScene(name: string): Promise<SceneDocument>;
+}
+
 /** What use cases need to know about the 3D view. */
 export interface SceneView {
   /** Point new objects are placed at. */
@@ -78,7 +91,7 @@ export interface SceneView {
   /** Current local transform of a node inside a model. */
   nodeTransform(modelId: EntityId, nodePath: readonly string[]): Transform | null;
   /** Run a copy of the scene with its scripts. Resolves to false when stopped before it began. */
-  play(project: Project, scene: SceneDocument): Promise<boolean>;
+  play(project: Project, scene: SceneDocument, world: PlayWorld): Promise<boolean>;
   /** Throw the copy away and show the scene as it was. */
   stop(): void;
 }
@@ -123,6 +136,12 @@ export interface Viewport extends SceneView {
   /** What is drawn at a point of the page, or null. */
   entityAt(clientX: number, clientY: number): EntityId | null;
   pointAt(clientX: number, clientY: number): Vec3;
+  /** Names of the clips an Animator on the object can use. */
+  clipsOf(id: EntityId): readonly string[];
+  /** Let the author hear a file. Returns how to stop it; `onEnd` runs in any case. */
+  listen(assetUrl: string, onEnd: () => void): () => void;
+  /** Show the UI of the scene over it while editing. */
+  setUiVisible(visible: boolean): void;
   setGridVisible(visible: boolean): void;
 }
 

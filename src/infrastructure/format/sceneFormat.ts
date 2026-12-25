@@ -5,7 +5,7 @@ import type { Vec3 } from '../../domain/transform';
 
 const ENTRY_KEYS = new Set([
   'name', 'path', 'isEmpty', 'static', 'staticSelfOnly', 'tag', 'layer', 'visible',
-  'position', 'rotationDeg', 'scale', 'assetUrl', 'components',
+  'position', 'rotationDeg', 'scale', 'assetUrl', 'prefab', 'components',
 ]);
 const SCENE_KEYS = new Set(['version', 'name', 'deleted', 'objects']);
 
@@ -28,14 +28,16 @@ function readEntry(entry: Json, index: number, id: EntityId): { entity: Entity; 
     throw new SceneError(`Object #${index + 1} has no name`);
   }
   const assetUrl = typeof entry.assetUrl === 'string' ? entry.assetUrl : null;
-  const kind: EntityKind = entry.isEmpty === true ? 'group' : assetUrl ? 'model' : 'override';
+  const prefab = typeof entry.prefab === 'string' && entry.prefab ? entry.prefab : null;
+  const kind: EntityKind = entry.isEmpty === true || prefab ? 'group' : assetUrl ? 'model' : 'override';
   return {
     path: readText(entry.path, entry.name).replace(/^Scene\//, ''),
     entity: createEntity({
       id,
       kind,
       name: entry.name,
-      assetUrl,
+      assetUrl: prefab ? null : assetUrl,
+      prefab,
       transform: {
         position: readVec3(entry.position, 0),
         rotation: readVec3(entry.rotationDeg, 0),
@@ -98,6 +100,7 @@ function writeEntry(scene: SceneDocument, entity: Entity): JsonObject {
     rotationDeg: entity.transform.rotation,
     scale: entity.transform.scale,
     ...(entity.assetUrl ? { assetUrl: entity.assetUrl } : {}),
+    ...(entity.prefab ? { prefab: entity.prefab } : {}),
     ...(Object.keys(entity.components).length ? { components: entity.components } : {}),
     ...extra,
   };

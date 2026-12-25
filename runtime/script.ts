@@ -1,6 +1,7 @@
 import type { Object3D } from 'three';
 import type { Game } from './game';
 import type { Input } from './input';
+import type { NetPlayer, NetReason, NetStatus } from './net';
 
 /** Extra details about a field for the Inspector. */
 export interface FieldHint {
@@ -31,6 +32,26 @@ export class Script {
     return this.game.input;
   }
 
+  /** Whether this player controls the object. True without a connection, and for objects that are not shared. */
+  get isOwner(): boolean {
+    return this.game.net.isOwner(this.object);
+  }
+
+  /** Values of the object that all players see. Online only the server sets them; offline: `this.sync.hp = 90`. */
+  get sync(): Record<string, any> {
+    return this.game.net.varsOf(this.object);
+  }
+
+  /** The server knows the object now. */
+  onNetworkSpawn(): void {}
+  onOwnerChanged(_isMine: boolean): void {}
+  /** A value in `this.sync` or `game.net.vars` was set by another player. */
+  onSync(_key: string, _value: unknown): void {}
+  /** `online`, `reconnecting`, or `offline` with the reason: `kicked`, `lost`, `full`, `unreachable`… */
+  onConnection(_status: NetStatus, _reason: NetReason): void {}
+  onPlayerJoin(_player: NetPlayer): void {}
+  onPlayerLeave(_player: NetPlayer): void {}
+
   /** Once, before the first update. Every script of the scene exists by then. */
   start(): void | Promise<void> {}
 
@@ -47,6 +68,14 @@ export class Script {
   /** `other` came into or left a trigger; runs on both. One of the two has a Rigidbody or a Character Controller. */
   onTriggerEnter(_other: Object3D): void {}
   onTriggerExit(_other: Object3D): void {}
+
+  /** The Button on this object was clicked. */
+  onClick(): void {}
+
+  /** The player typed in the Input on this object. */
+  onInput(_text: string): void {}
+  /** The player pressed Enter in the Input on this object. */
+  onSubmit(_text: string): void {}
 
   /** When the object is removed or the game stops. */
   destroy(): void {}

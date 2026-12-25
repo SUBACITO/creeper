@@ -3,7 +3,7 @@ import type { ObjectSchema } from '../../domain/schema';
 import { readField } from '../../domain/schema';
 import type { Json } from '../../domain/json';
 
-const NEUTRAL = '#2a2d2b';
+const NEUTRAL = '#2b2b2b';
 
 /** Backdrop drawn from the scene's `sky` setting when the project has one. */
 export class Sky extends Mesh<SphereGeometry, ShaderMaterial> {
