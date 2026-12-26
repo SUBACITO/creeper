@@ -7,6 +7,7 @@ import { LIGHT, Lighting, applyAmbient, enableShadows } from './lights';
 import { Net, type NetSpawn, type NetTransport } from './net';
 import { MATERIAL, Painter, type LoadTexture, type Painting } from './materials';
 import { FIXED_STEP, Physics, needsPhysics, type ContactKind } from './physics';
+import { POST_PROCESSING, readPost, type PostEffects } from './post';
 import { expandPrefabs, type Prefabs } from './prefab';
 import { CANVAS, Overlay, UI, type UiElement } from './ui';
 import { SHAPE, createShape } from './shapes';
@@ -133,6 +134,7 @@ export class Game {
   /** How fast time goes for scripts, physics and animations. 0 is a pause: `update` still runs, with a `dt` of 0. */
   timeScale = 1;
   private readonly animators = new Map<Object3D, Animator>();
+  private readonly effects = new Map<Object3D, PostEffects>();
   /** The room and the players, when playing together. */
   readonly net: Net;
   readonly title: string;
@@ -211,6 +213,14 @@ export class Game {
   /** The text, button, bar or other UI of an object, or null. Hide it with `object.visible`. */
   ui(object: Object3D): UiElement | null {
     return this.overlay.of(object);
+  }
+
+  /**
+   * The effects of an object with Post Processing, or null; by default those of the camera in use.
+   * Change them at any time: `this.game.postProcessing()!.vignette = 0.6`.
+   */
+  postProcessing(object: Object3D | null = this.cameraObject): PostEffects | null {
+    return (object && this.effects.get(object)) ?? null;
   }
 
   /** The states of an object with an Animator, or null. */
@@ -352,6 +362,7 @@ export class Game {
       this.painters.delete(target);
       painter.dispose();
     }
+    for (const target of below) this.effects.delete(target);
     if (this.cameraObject && below.has(this.cameraObject)) this.cameraObject = null;
     object.removeFromParent();
   }
@@ -415,6 +426,7 @@ export class Game {
     this.sounds.clear();
     for (const animator of this.animators.values()) animator.dispose();
     this.animators.clear();
+    this.effects.clear();
     this.lights = [];
     this.lighting.dispose();
     this.everywhere = null;
@@ -544,6 +556,7 @@ export class Game {
       if (root === this.root) this.engine.settle();
     }
     this.net.register(present, instance);
+    for (const { object, data } of having(POST_PROCESSING)) this.effects.set(object, readPost(data));
     // The camera in the player of someone else is theirs
     const foreign = instance?.spawn != null && instance.spawn.owner !== this.net.id;
     for (const { object, data, entry } of having(CAMERA)) {

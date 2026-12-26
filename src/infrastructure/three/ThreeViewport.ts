@@ -1,6 +1,6 @@
-import { CAMERA, Input, aimCamera, animatedPart, applyAmbient, createGame, enableShadows, type Game, type NetTransport, type SceneData, type ScriptClass } from 'creeper';
+import { CAMERA, Input, POST_PROCESSING, PostProcessor, aimCamera, animatedPart, applyAmbient, createGame, enableShadows, readPost, type Game, type NetTransport, type SceneData, type ScriptClass } from 'creeper';
 import {
-  AudioLoader, Box3, Box3Helper, Color, DirectionalLight, GridHelper, Group, HemisphereLight, Matrix4, Object3D, Plane,
+  AudioLoader, Box3, Box3Helper, Color, DirectionalLight, GridHelper, Group, HemisphereLight, Light, Matrix4, Object3D, Plane,
   Mesh, PerspectiveCamera, Raycaster, Scene, Timer, Vector2, Vector3, WebGLRenderer, type Intersection, type LineBasicMaterial, type Material,
 } from 'three';
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
@@ -53,6 +53,7 @@ export class ThreeViewport implements Viewport {
   readonly models: ModelLoader;
 
   private readonly renderer = new WebGLRenderer({ antialias: true });
+  private readonly post = new PostProcessor(this.renderer);
   private readonly canvas = this.renderer.domElement;
   private readonly world = new Scene();
   private readonly sky = new Sky();
@@ -204,7 +205,7 @@ export class ThreeViewport implements Viewport {
     this.renderer.autoClear = true;
     // The game does this for its own lights
     if (!this.game) this.mirror.lighting.update(this.rig.camera);
-    this.renderer.render(this.world, this.rig.camera);
+    this.post.render(this.world, this.rig.camera, this.game?.postProcessing() ?? null);
     if (!this.game) this.mirror.overlay.update(this.rig.camera);
     const { width, height } = this.canvas;
     const { counter } = this;
@@ -213,7 +214,7 @@ export class ThreeViewport implements Viewport {
       drawCalls: info.render.calls, savedCalls: counter.saved, triangles: info.render.triangles, vertices: counter.vertices,
       materialChanges: counter.materialChanges, shadowCasters: counter.shadowCasters,
       skinnedMeshes: counter.skinnedMeshes, animations: counter.animations,
-      width, height, screenBytes: width * height * this.bytesPerPixel,
+      width, height, screenBytes: width * height * this.bytesPerPixel + this.post.bytes,
     };
 
     this.drawPreview();
@@ -229,11 +230,13 @@ export class ThreeViewport implements Viewport {
     const { scene, selection } = this.editor.state;
     const id = selection.at(-1);
     const entity = id !== undefined ? scene?.entities.get(id) : undefined;
-    const data = entity && componentsOf(entity, this.editor.state.prefabs)[CAMERA];
+    const components = entity && componentsOf(entity, this.editor.state.prefabs);
+    const data = components?.[CAMERA];
     const object = data !== undefined && !this.game ? this.mirror.objectOf(id!) : null;
     if (!object) return;
     const hidden: Object3D[] = [this.grid, this.outlines, this.gizmo.getHelper()].filter((o) => o.visible);
-    this.mirror.root.traverseVisible((node) => { if (isHelper(node)) hidden.push(node); });
+    // Lights are helpers too, as nothing of them can be clicked, but the picture needs them
+    this.mirror.root.traverseVisible((node) => { if (isHelper(node) && !(node instanceof Light)) hidden.push(node); });
     for (const node of hidden) node.visible = false;
 
     const { renderer, preview } = this;
@@ -253,7 +256,7 @@ export class ThreeViewport implements Viewport {
     renderer.clear();
     renderer.setScissor(margin + border, margin + border, width, height);
     renderer.setViewport(margin + border, margin + border, width, height);
-    renderer.render(this.world, preview);
+    this.post.render(this.world, preview, POST_PROCESSING in components! ? readPost(components[POST_PROCESSING]) : null);
     renderer.setScissorTest(false);
     renderer.setViewport(0, 0, size.x, size.y);
     renderer.setScissor(0, 0, size.x, size.y);

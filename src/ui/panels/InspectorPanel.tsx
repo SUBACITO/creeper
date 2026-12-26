@@ -8,6 +8,7 @@ import { editPrefab } from '../flows';
 import { openPanel } from '../openPanel';
 import { useEditorState, useServices } from '../services';
 import { isJsonObject } from '../../domain/json';
+import { CAMERA_COMPONENT, POST_COMPONENT } from '../../domain/builtIn';
 import { ANIMATOR_COMPONENT } from '../../domain/animator';
 import { componentsOf } from '../../domain/prefab';
 import { hasSize } from '../../domain/schema';
@@ -177,6 +178,7 @@ function Components({ entities }: { entities: readonly Entity[] }) {
             )}
           >
             {script?.error && <p className="component-error">{script.error}</p>}
+            {type === POST_COMPONENT && !(CAMERA_COMPONENT in components) && <p className="component-error">This works only on an object with a Camera.</p>}
             {type === ANIMATOR_COMPONENT && <button type="button" className="button wide" onClick={() => openPanel('animator')}>Edit states</button>}
             {schema
               ? <SchemaFields schema={schema} data={data} skip={toggle ? 'enabled' : undefined} onChange={(key, value, gesture) => editor.setComponentField(type, key, value, gesture)} />
