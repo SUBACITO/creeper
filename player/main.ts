@@ -1,5 +1,5 @@
 // The page of a built game. In the editor, ThreeViewport does this work.
-import { applyAmbient, createGame, enableShadows, type Prefabs, type SceneData } from 'creeper';
+import { applyAmbient, createGame, enableShadows, PostProcessor, type Prefabs, type SceneData } from 'creeper';
 import { AudioLoader, DirectionalLight, HemisphereLight, Object3D, PerspectiveCamera, Scene, Timer, WebGLRenderer } from 'three';
 import { config, previews, scripts } from 'virtual:creeper-game';
 import { colyseus } from '../net/client';
@@ -78,6 +78,7 @@ async function start(): Promise<void> {
   game.input.listen(canvas);
   canvas.focus();
   message.textContent = '';
+  const post = new PostProcessor(renderer);
   const timer = new Timer();
   /** Milliseconds, as `time`. */
   let next = 0;
@@ -91,7 +92,7 @@ async function start(): Promise<void> {
     game.update(Math.min(timer.getDelta(), 0.05));
     const ratio = Math.min(devicePixelRatio, 2) * game.renderScale;
     if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio);
-    renderer.render(world, camera);
+    post.render(world, camera, game.postProcessing());
   });
 }
 

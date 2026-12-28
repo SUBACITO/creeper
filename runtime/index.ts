@@ -4,6 +4,7 @@ export { AUDIO_SOURCE, type LoadSound, type PlayOptions, type Sound } from './au
 export { CANVAS, CANVAS_DEFAULTS, Overlay, UI, UI_DEFAULTS, readUi, styleOf, type UiElement } from './ui';
 export { expandPrefabs, type Prefabs } from './prefab';
 export { CAMERA, DOLLY_TRACK, aimCamera, applyCameraPose, blendCameraPose, computeCameraPose, lensFov, sampleSpline, type CameraContext, type CameraOverride } from './camera';
+export { POST_DEFAULTS, POST_PROCESSING, PostProcessor, TONE_MAPPINGS, readPost, type PostEffects } from './post';
 export { CINEMA, CinemaPlayer, type CinemaHost } from './cinema';
 export { ReplayRecorder, applyReplayFrame, type ReplayCameraPose, type ReplayClip, type ReplayFrame, type ReplayObjectPose } from './replay';
 export { Input } from './input';

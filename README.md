@@ -98,6 +98,25 @@ A camera looks along its -Z axis, so -Z is forward for the object it follows.
 In a script, move the camera's object, not `game.camera`, which follows it. `game.cameraObject = object` changes to another
 camera, and `game.cameraObject = null` leaves `game.camera` to your scripts.
 
+## Post processing
+
+Select a camera and choose **Add component → Post Processing** to change its finished picture. Each camera has its own effects:
+they show in the small picture of the selected camera, while playing, and in the built game, but not in the view you edit in.
+
+| Effect | Use |
+| --- | --- |
+| Tone mapping | How light brighter than white fits the screen. *ACES* is like a film, *Neutral* keeps colors, *AgX* is soft |
+| Exposure | Brightness in stops: 1 is twice as bright, -1 half |
+| Contrast, Saturation, Temperature | From -1 to 1; 0 changes nothing. A higher temperature is warmer |
+| Color filter | Tints everything |
+| Ambient occlusion | Darkens corners, gaps and the places where things touch, up to *Occlusion radius* away. Costs more than the others |
+| Bloom | Glow around what is brighter than *Bloom threshold*. Raise *Glow strength* of a Material to make it glow |
+| Vignette | Colors the corners |
+| Color fringes, Film grain | Like a cheap lens and old film |
+
+An effect at 0 is off. In a script, `this.game.postProcessing()` has the effects of the camera in use, or null, and
+`postProcessing(object)` those of another one: `this.game.postProcessing()!.vignetteColor = '#ff0000'`.
+
 ## Prefabs
 
 Right-click an object and choose **Create prefab…** to make a file of it and everything inside it. Drag that file from the Project
@@ -411,7 +430,7 @@ Add `"creeper": "file:<path>/creeper/runtime"` to the game's dependencies, and
 `resolve: { dedupe: ['three'] }` to its Vite config. Then:
 
 ```ts
-import { createGame, scriptsFrom } from 'creeper';
+import { PostProcessor, createGame, scriptsFrom } from 'creeper';
 
 const game = await createGame(await (await fetch('/scenes/main.scene.json')).json(), {
   camera,
@@ -426,7 +445,8 @@ const game = await createGame(await (await fetch('/scenes/main.scene.json')).jso
 });
 game.input.listen(renderer.domElement);
 scene.add(game.root); // the game adds the sky, and lights when game.lit is false
-// every frame: game.update(dt); renderer.render(scene, camera);
+const post = new PostProcessor(renderer);
+// every frame: game.update(dt); post.render(scene, camera, game.postProcessing());
 ```
 
 Set `renderer.shadowMap.enabled = true` for shadows. Pictures load from the URL in the scene file; pass `loadTexture` to change that, and `loadSound` for sounds.

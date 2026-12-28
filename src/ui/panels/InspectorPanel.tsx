@@ -8,6 +8,7 @@ import { editPrefab } from '../flows';
 import { openPanel } from '../openPanel';
 import { useEditorState, useServices } from '../services';
 import { isJsonObject } from '../../domain/json';
+import { CAMERA_COMPONENT, POST_COMPONENT } from '../../domain/builtIn';
 import { ANIMATOR_COMPONENT } from '../../domain/animator';
 import { CINEMA_COMPONENT, DOLLY_TRACK_COMPONENT, readWaypoints, writeWaypoints } from '../../domain/cinema';
 import { componentsOf } from '../../domain/prefab';
@@ -178,6 +179,7 @@ function Components({ entities }: { entities: readonly Entity[] }) {
             )}
           >
             {script?.error && <p className="component-error">{script.error}</p>}
+            {type === POST_COMPONENT && !(CAMERA_COMPONENT in components) && <p className="component-error">This works only on an object with a Camera.</p>}
             {type === ANIMATOR_COMPONENT && <button type="button" className="button wide" onClick={() => openPanel('animator')}>Edit states</button>}
             {type === CINEMA_COMPONENT && <button type="button" className="button wide" onClick={() => openPanel('cinema')}>Open Cinema Studio</button>}
             {type === DOLLY_TRACK_COMPONENT && (
