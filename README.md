@@ -173,6 +173,13 @@ update() {
 `animator.state` is the name of the state, and `animator.play('Die')` goes to one without a transition. The states are part of the
 component; make a prefab to use them on many characters. There are no animation events, layers or root motion yet.
 
+## Device preview
+
+The list at the bottom right of the viewport shows the scene on an iPhone or iPad screen, upright or rotated, while
+editing and playing. It copies the size, the rounded corners, the Dynamic Island and the home bar, so you see what they
+cover. While playing, the game is told about a touch, so controls that appear on the first touch show up and can be
+tried with the mouse; a game that only asks the browser what device it is still sees a computer. It is not Safari or iOS: test speed, sound and touch with several fingers on a real device.
+
 ## Playing together
 
 **Object → Network Manager** turns a game into one for several players, on [Colyseus](https://colyseus.io). It is client–server: the server

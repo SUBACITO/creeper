@@ -1,6 +1,7 @@
 import { Box, Film, Globe, Grid3x3, Magnet, MousePointer2, Move, PanelsTopLeft, Rotate3d, Scaling } from 'lucide-react';
 import { useEffect, useRef, useState, useSyncExternalStore, type DragEvent } from 'react';
 import { CommandButton } from '../components/CommandButton';
+import { useDevice } from '../components/DevicePicker';
 import { Statistics } from '../components/Statistics';
 import { aspectRatioValue } from '../../domain/cinema';
 import { isImage, isSound } from '../../domain/project';
@@ -23,6 +24,8 @@ export function ViewportPanel() {
   const [grid, setGrid] = useState(true);
   const [ui, setUi] = useState(true);
   useEffect(() => viewport.mount(container.current!), [viewport]);
+  const panel = useRef<HTMLDivElement>(null);
+  const device = useDevice(panel, playing);
 
   const targetAspect = aspectRatioValue(cinema.letterbox);
   const currentAspect = viewWidth > 0 && viewHeight > 0 ? viewWidth / viewHeight : 16 / 9;
@@ -53,8 +56,35 @@ export function ViewportPanel() {
   };
 
   return (
-    <div className={`viewport ${playing ? 'playing' : ''}`} onDragOver={(e) => e.preventDefault()} onDrop={(e) => void onDrop(e)}>
-      <div className="viewport-canvas" ref={container} />
+    <div ref={panel} className={`viewport ${playing ? 'playing' : ''}`} onDragOver={(e) => e.preventDefault()} onDrop={(e) => void onDrop(e)}>
+      <div {...device.screen}>
+        <div className="viewport-canvas" ref={container} />
+        {barHeightPct > 0.2 && (
+          <>
+            <div className="viewport-letterbox top" style={{ height: `${barHeightPct}%` }} />
+            <div className="viewport-letterbox bottom" style={{ height: `${barHeightPct}%` }} />
+          </>
+        )}
+        {barWidthPct > 0.2 && (
+          <>
+            <div className="viewport-letterbox left" style={{ width: `${barWidthPct}%` }} />
+            <div className="viewport-letterbox right" style={{ width: `${barWidthPct}%` }} />
+          </>
+        )}
+        {cinema.guides && (
+          <div
+            className="viewport-guides"
+            style={{ top: `${barHeightPct}%`, bottom: `${barHeightPct}%`, left: `${barWidthPct}%`, right: `${barWidthPct}%` }}
+          >
+            <div className="guide-v" style={{ left: '33.33%' }} />
+            <div className="guide-v" style={{ left: '66.66%' }} />
+            <div className="guide-h" style={{ top: '33.33%' }} />
+            <div className="guide-h" style={{ top: '66.66%' }} />
+            <div className="guide-safe" />
+          </div>
+        )}
+        {device.cutout}
+      </div>
       {/* Keep the keyboard on the scene, so the arrow keys still move the camera after picking a tool */}
       <div className="viewport-tools" inert={playing} role="toolbar" aria-label="Viewport tools" onMouseDown={(e) => e.preventDefault()}>
         <div>
@@ -97,30 +127,6 @@ export function ViewportPanel() {
           </button>
         </div>
       </div>
-      {barHeightPct > 0.2 && (
-        <>
-          <div className="viewport-letterbox top" style={{ height: `${barHeightPct}%` }} />
-          <div className="viewport-letterbox bottom" style={{ height: `${barHeightPct}%` }} />
-        </>
-      )}
-      {barWidthPct > 0.2 && (
-        <>
-          <div className="viewport-letterbox left" style={{ width: `${barWidthPct}%` }} />
-          <div className="viewport-letterbox right" style={{ width: `${barWidthPct}%` }} />
-        </>
-      )}
-      {cinema.guides && (
-        <div
-          className="viewport-guides"
-          style={{ top: `${barHeightPct}%`, bottom: `${barHeightPct}%`, left: `${barWidthPct}%`, right: `${barWidthPct}%` }}
-        >
-          <div className="guide-v" style={{ left: '33.33%' }} />
-          <div className="guide-v" style={{ left: '66.66%' }} />
-          <div className="guide-h" style={{ top: '33.33%' }} />
-          <div className="guide-h" style={{ top: '66.66%' }} />
-          <div className="guide-safe" />
-        </div>
-      )}
       {(cinema.recording.status !== 'idle' || cinema.replayRecording || cinema.previewActive) && (
         <div className="viewport-cinema-badge">
           {cinema.recording.status === 'recording' && <span className="cinema-pill recording"><span className="cinema-dot" /> REC</span>}
@@ -132,6 +138,7 @@ export function ViewportPanel() {
         </div>
       )}
       <Statistics />
+      {device.picker}
       {(loadingScene || loadingModels > 0) && (
         <p className="viewport-loading" role="status">{loadingScene ? 'Opening scene…' : `Loading ${loadingModels} models…`}</p>
       )}
