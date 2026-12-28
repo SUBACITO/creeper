@@ -176,7 +176,8 @@ component; make a prefab to use them on many characters. There are no animation 
 ## Playing together
 
 **Object → Network Manager** turns a game into one for several players, on [Colyseus](https://colyseus.io). It is client–server: the server
-decides, and a player only asks. Players of the same project meet in a room. The editor starts the server.
+decides, and a player only asks. Players who join from the same scene of a project meet in a room, so each
+scene can be a place of its own; a server script that calls `loadScene` keeps its room together. The editor starts the server.
 
 To try it, press the button with the person and the plus beside Play: the game starts here and in a second window, without a build. A window
 that is hidden stands still, so put them side by side. The server reads the saved files, so shared objects start where the saved scene has them.
@@ -286,7 +287,7 @@ it is tried again.
 `env` has the variables of the machine and of a `.env` file in the project folder, or beside `server.mjs` on the released server. So moving to
 another backend is another `.env`. Keep that file out of git. It is not part of a build, and `env` is empty in scripts of the player.
 
-**In the game**, `this.game.net` has `connect({ how: 'quick' | 'create' | 'code', code, name, private })`, `leave`, `rooms()`, `code` (to invite),
+**In the game**, `this.game.net` has `connect({ how: 'quick' | 'create' | 'code', code, name, private })`, `leave`, `rooms()` (code, scene and players of each), `code` (to invite),
 `players`, `vars`, `call`, `on(type, …)`, `idOf(object)`, `owner` and `isOwner`. Scripts have `isOwner` and `sync`, and hear `onNetworkSpawn`,
 `onOwnerChanged`, `onSync`, `onPlayerJoin` and `onPlayerLeave`. Offline, `sync` and `vars` can be set as usual.
 

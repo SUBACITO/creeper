@@ -135,7 +135,8 @@ export async function buildGame(folder: ProjectFolder, modules: ScriptModules): 
         resolve: { dedupe: ['three'], alias: RUNTIME },
         build: { outDir: staging, emptyOutDir: true, assetsDir: APP, chunkSizeWarningLimit: 10_000, target: 'esnext' },
       });
-      const online = scenes.some(({ data }) => JSON.stringify(data).includes('"NetworkManager"'));
+      // It may also be in a prefab that a scene uses
+      const online = [...scenes, ...prefabs].some(({ data }) => JSON.stringify(data).includes('"NetworkManager"'));
       server = online ? await buildServer(folder, await readGame(folder), path.join(root, DATA_DIR, 'build-server')) : null;
     } catch (error) {
       if (error instanceof HttpError) throw error;

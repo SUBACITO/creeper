@@ -44,7 +44,8 @@ test('a build has the player, scripts, scenes, prefabs and assets, and replaces 
   expect([built.server, fs.existsSync(path.join(root, 'dist-server'))]).toEqual([null, false]);
 
   // A game that is played together also gets a server, of which nothing reaches the players
-  write('scenes/main.scene.json', '{"objects":[{"name":"Net","isEmpty":true,"components":{"NetworkManager":{}}}]}');
+  write('prefabs/Net.prefab.json', '{"objects":[{"name":"Net","isEmpty":true,"components":{"NetworkManager":{}}}]}');
+  write('scenes/main.scene.json', '{"objects":[{"name":"Net","prefab":"Net","isEmpty":true}]}');
   write('server/Match.ts', "import { ServerScript } from 'creeper';\nexport default class Match extends ServerScript { word = 'marker-of-server'; }\n");
   write('server/Key.ts', "import { ServerScript, env } from 'creeper';\nconst KEY = env.SECRET_WORD;\nconsole.log(`key: ${KEY}`);\nexport default class Key extends ServerScript {}\n");
   write('.env', 'SECRET_WORD=never-in-a-build');
