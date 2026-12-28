@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "server": "bun net/main.ts",
+    "build": "bun server/buildCli.ts",
     "typecheck": "tsc --noEmit",
     "test": "bun test tests",
     "check": "bun run typecheck && bun run test"
