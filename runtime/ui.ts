@@ -328,6 +328,8 @@ export class Overlay {
     if (!document.getElementById('creeper-ui')) document.head.append(Object.assign(document.createElement('style'), { id: 'creeper-ui', textContent: STYLE }));
     this.root = Object.assign(document.createElement('div'), { className: 'creeper-ui' });
     this.root.style.cssText = 'display: block; position: absolute; inset: 0; overflow: hidden; isolation: isolate; pointer-events: none';
+    // Not a space inside it: `update` reads it to keep screen canvases clear of a notch and rounded corners
+    this.root.style.padding = 'env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)';
     this.root.append(this.stage.node!);
   }
 
@@ -409,11 +411,15 @@ export class Overlay {
     const { clientWidth: width, clientHeight: height } = root;
     if (!width || !height) return;
     camera.updateMatrixWorld();
+    // What is in the world keeps the whole screen, as the picture behind it does
+    const padding = getComputedStyle(root);
+    const inset = (side: string) => parseFloat(side) || 0;
+    const [top, right, bottom, left] = [inset(padding.paddingTop), inset(padding.paddingRight), inset(padding.paddingBottom), inset(padding.paddingLeft)];
     for (const canvas of [this.stage, ...this.canvases.values()]) {
       const { values, object, node } = canvas;
       const scale = canvas.scale = Math.min(width, height) / Math.max(values.units, 1);
       if (values.space === 'Screen') {
-        Object.assign(node!.style, { display: values.enabled ? 'block' : 'none', width: `${width / scale}px`, height: `${height / scale}px`, transform: `scale(${scale})` });
+        Object.assign(node!.style, { display: values.enabled ? 'block' : 'none', left: `${left}px`, top: `${top}px`, width: `${(width - left - right) / scale}px`, height: `${(height - top - bottom) / scale}px`, transform: `scale(${scale})` });
         continue;
       }
       // It has no size: its elements are around the place of the object
