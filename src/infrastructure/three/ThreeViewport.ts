@@ -115,7 +115,7 @@ export class ThreeViewport implements Viewport {
     private readonly scriptsOf: () => Readonly<Record<string, ScriptClass>>,
     private readonly net?: NetTransport,
   ) {
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    this.scalePicture(1);
     this.renderer.info.autoReset = false;
     this.renderer.shadowMap.enabled = true; // costs nothing until a script adds a light that casts shadows
     this.counter = new DrawCounter(this.renderer);
@@ -207,6 +207,7 @@ export class ThreeViewport implements Viewport {
       const dt = Math.min(this.timer.getDelta(), 0.05);
       if (this.game) {
         this.game.update(dt);
+        this.scalePicture(this.game.renderScale);
         if (this.replayRecorder.recording) {
           this.replayRecorder.capture(dt, this.game.root, this.game.camera);
         }
@@ -222,6 +223,11 @@ export class ThreeViewport implements Viewport {
       if (continues) this.invalidate();
     });
   };
+
+  private scalePicture(scale: number): void {
+    const ratio = Math.min(devicePixelRatio, 2) * scale;
+    if (this.renderer.getPixelRatio() !== ratio) this.renderer.setPixelRatio(ratio);
+  }
 
   private readAudio(): AudioLevels {
     return this.game ? this.audio.read([this.game.root, this.rig.camera]) : SILENCE;
@@ -392,6 +398,7 @@ export class ThreeViewport implements Viewport {
     if (!game) return;
     for (const material of this.playMaterials?.values() ?? []) material.dispose();
     this.playMaterials = null;
+    this.scalePicture(1);
     this.rig.takeBack();
     this.showAuthoring(true);
     this.updateSelection();

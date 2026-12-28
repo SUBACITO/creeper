@@ -133,6 +133,10 @@ export class Game {
   private interfaces: { object: Object3D; data: unknown }[] = [];
   /** How fast time goes for scripts, physics and animations. 0 is a pause: `update` still runs, with a `dt` of 0. */
   timeScale = 1;
+  /** Sharpness of the picture: 0.5 draws half as many pixels each way, which is faster. For who draws the game to follow. */
+  renderScale = 1;
+  /** Most frames in a second, to save power; 0 is no limit. For who draws the game to follow. */
+  maxFps = 0;
   private readonly animators = new Map<Object3D, Animator>();
   private readonly cinemas = new Map<Object3D, CinemaPlayer>();
   /** The room and the players, when playing together. */

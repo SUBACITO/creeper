@@ -30,7 +30,6 @@ async function build(type: string): Promise<Object3D> {
 async function start(): Promise<void> {
   document.title = config.name;
   const renderer = new WebGLRenderer({ antialias: true });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
   const canvas = renderer.domElement;
   canvas.tabIndex = 0;
@@ -80,9 +79,18 @@ async function start(): Promise<void> {
   canvas.focus();
   message.textContent = '';
   const timer = new Timer();
+  /** Milliseconds, as `time`. */
+  let next = 0;
   renderer.setAnimationLoop((time) => {
+    if (game.maxFps > 0) {
+      // Screens are not exactly on time
+      if (time < next - 2) return;
+      next = Math.max(next + 1000 / game.maxFps, time);
+    }
     timer.update(time);
     game.update(Math.min(timer.getDelta(), 0.05));
+    const ratio = Math.min(devicePixelRatio, 2) * game.renderScale;
+    if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio);
     renderer.render(world, camera);
   });
 }

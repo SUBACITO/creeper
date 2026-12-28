@@ -124,6 +124,15 @@ this.game.playSound('/models/sounds/hit.wav', { position: this.object.position, 
 this.game.volume = 0.8;                        // of everything
 ```
 
+## Speed
+
+For weak phones a game can draw less. The editor follows only the first.
+
+```ts
+this.game.renderScale = 0.6;  // fewer pixels: 1 is sharp
+this.game.maxFps = 30;        // saves power; 0 is no limit
+```
+
 ## UI
 
 **Object → UI** makes a *Text*, *Button*, *Input*, *Image*, *Bar* (health, loading) or *Panel*. It goes on a **Canvas**, which is made with the first one.
