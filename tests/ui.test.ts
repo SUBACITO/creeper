@@ -1,3 +1,4 @@
+import { pictureHref } from '../runtime/ui';
 import { expect, test } from 'bun:test';
 import { CANVAS_DEFAULTS, Script, UI_DEFAULTS, createGame, readUi, styleOf, type SceneData } from 'creeper';
 import { createDefaults, isFieldShown } from '../src/domain/schema';
@@ -56,4 +57,11 @@ test('scripts change the UI, removed objects lose theirs, and a pause stops time
   expect([game.ui(menu), game.ui(score.object)]).toEqual([null, null]);
   await game.loadScene('next');
   expect(game.timeScale).toBe(1);
+});
+
+test('a picture that a script drew is shown as it is, a file goes through the project', () => {
+  const inProject = (url: string) => (url === '/models/a.png' ? '/files/a.png' : null);
+  expect(['data:image/png;base64,AA', 'blob:http://x/1', '/models/a.png', '/gone.png', ''].map((url) => pictureHref(url, inProject)))
+    .toEqual(['data:image/png;base64,AA', 'blob:http://x/1', '/files/a.png', null, null]);
+  expect(pictureHref('/models/a.png')).toBe('/models/a.png');
 });

@@ -82,6 +82,8 @@ export class Input {
     window.addEventListener('blur', () => this.held.clear(), { signal });
     element.addEventListener('pointerdown', (e) => {
       if (!this.capturing || this.mouseCaptured) return this.press(`Button${e.button}`);
+      // A finger has no mouse to take, and iPhones do not know pointer lock at all
+      if (e.pointerType === 'touch') return;
       // This click only takes the mouse. Browsers refuse for a moment after Esc; the next click tries again
       const locked = element.requestPointerLock() as Promise<void> | undefined;
       locked?.catch(() => {});

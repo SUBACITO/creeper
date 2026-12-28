@@ -117,7 +117,7 @@ beforeAll(async () => {
   const scripts: Record<string, ServerClass[]> = { rules: [Rules], far: [Near], plain: [], small: [Small], town: [Town], guards: [Guards], hosted: [Hosted] };
   process.env.TEST_BACKEND = api.url.origin;
   const made = new Map(Object.entries(scripts).map(([name, classes]): [string, NetGame] =>
-    [name, makeNetGame({ name, start: 'main', scenes: { main: scene }, prefabs }, classes, new MemoryStore())]));
+    [name, makeNetGame({ name, start: 'main', scenes: { main: scene, beach: scene }, prefabs }, classes, new MemoryStore())]));
   const game = async (name: string) => made.get(name) ?? null;
   server = await startNetServer(PORT, '127.0.0.1', { game });
 });
@@ -158,9 +158,9 @@ const animatedModel = () => {
 };
 
 let games: Game[] = [];
-async function open(title: string, address = url, transport = colyseus): Promise<Game> {
+async function open(title: string, address = url, transport = colyseus, name = 'main'): Promise<Game> {
   const own = { objects: scene.objects.map((o) => (o.name === 'Network' ? { ...o, components: { NetworkManager: { server: address, playerPrefab: 'Hero', autoJoin: false } } } : o)) };
-  const game = await createGame(own, { scripts: { Hero }, prefabs, net: transport, title, scene: 'main', loadModel: async () => animatedModel(), onError: (m) => errors.push(m) });
+  const game = await createGame(own, { scripts: { Hero }, prefabs, net: transport, title, scene: name, loadModel: async () => animatedModel(), onError: (m) => errors.push(m) });
   games.push(game);
   return game;
 }
@@ -226,6 +226,16 @@ test('players see each other, and only the server changes what they share', asyn
 
   b.net.leave();
   await until(() => all(a, 'Hero').length === 1 && a.net.players.length === 1, 'leaving');
+  done();
+}, 30_000);
+
+test('players of different scenes meet in different rooms', async () => {
+  const [a, b, c] = [await open('plain'), await open('plain', url, colyseus, 'beach'), await open('plain', url, colyseus, 'beach')];
+  for (const game of [a, b, c]) expect(await game.net.connect()).toBe(true);
+  await until(() => mine(a) && theirs(b) && theirs(c), 'the players of a scene');
+  expect(b.net.code).toBe(c.net.code);
+  expect([a.net.code === b.net.code, a.sceneName, b.sceneName, all(a, 'Hero').length]).toEqual([false, 'main', 'beach', 1]);
+  expect((await a.net.rooms()).map(({ scene, players }) => `${scene} ${players}`).sort()).toEqual(['beach 2', 'main 1']);
   done();
 }, 30_000);
 

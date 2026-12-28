@@ -1,9 +1,12 @@
-import { Box, Globe, Grid3x3, Magnet, MousePointer2, Move, PanelsTopLeft, Rotate3d, Scaling } from 'lucide-react';
+import { Box, Film, Globe, Grid3x3, Magnet, MousePointer2, Move, PanelsTopLeft, Rotate3d, Scaling } from 'lucide-react';
 import { useEffect, useRef, useState, useSyncExternalStore, type DragEvent } from 'react';
 import { CommandButton } from '../components/CommandButton';
+import { useDevice } from '../components/DevicePicker';
 import { Statistics } from '../components/Statistics';
+import { aspectRatioValue } from '../../domain/cinema';
 import { isImage, isSound } from '../../domain/project';
 import { ASSET_DRAG_TYPE, PREFAB_DRAG_TYPE } from '../components/AssetPicture';
+import { openPanel } from '../openPanel';
 import { useEditorState, useServices } from '../services';
 
 export function ViewportPanel() {
@@ -15,9 +18,23 @@ export function ViewportPanel() {
   const playing = useEditorState((s) => s.play !== 'stopped');
   const loadingScene = useEditorState((s) => s.busy === 'loading');
   const loadingModels = useSyncExternalStore(viewport.stats.subscribe, () => viewport.stats.getState().loadingModels);
+  const viewWidth = useSyncExternalStore(viewport.stats.subscribe, () => viewport.stats.getState().width);
+  const viewHeight = useSyncExternalStore(viewport.stats.subscribe, () => viewport.stats.getState().height);
+  const cinema = useSyncExternalStore(viewport.cinema.subscribe, () => viewport.cinema.getState());
   const [grid, setGrid] = useState(true);
   const [ui, setUi] = useState(true);
   useEffect(() => viewport.mount(container.current!), [viewport]);
+  const panel = useRef<HTMLDivElement>(null);
+  const device = useDevice(panel, playing);
+
+  const targetAspect = aspectRatioValue(cinema.letterbox);
+  const currentAspect = viewWidth > 0 && viewHeight > 0 ? viewWidth / viewHeight : 16 / 9;
+  const barHeightPct = targetAspect && targetAspect > currentAspect
+    ? Math.max(0, ((1 - currentAspect / targetAspect) / 2) * 100)
+    : 0;
+  const barWidthPct = targetAspect && targetAspect < currentAspect
+    ? Math.max(0, ((1 - targetAspect / currentAspect) / 2) * 100)
+    : 0;
 
   const onDrop = async (event: DragEvent) => {
     event.preventDefault();
@@ -39,8 +56,35 @@ export function ViewportPanel() {
   };
 
   return (
-    <div className={`viewport ${playing ? 'playing' : ''}`} onDragOver={(e) => e.preventDefault()} onDrop={(e) => void onDrop(e)}>
-      <div className="viewport-canvas" ref={container} />
+    <div ref={panel} className={`viewport ${playing ? 'playing' : ''}`} onDragOver={(e) => e.preventDefault()} onDrop={(e) => void onDrop(e)}>
+      <div {...device.screen}>
+        <div className="viewport-canvas" ref={container} />
+        {barHeightPct > 0.2 && (
+          <>
+            <div className="viewport-letterbox top" style={{ height: `${barHeightPct}%` }} />
+            <div className="viewport-letterbox bottom" style={{ height: `${barHeightPct}%` }} />
+          </>
+        )}
+        {barWidthPct > 0.2 && (
+          <>
+            <div className="viewport-letterbox left" style={{ width: `${barWidthPct}%` }} />
+            <div className="viewport-letterbox right" style={{ width: `${barWidthPct}%` }} />
+          </>
+        )}
+        {cinema.guides && (
+          <div
+            className="viewport-guides"
+            style={{ top: `${barHeightPct}%`, bottom: `${barHeightPct}%`, left: `${barWidthPct}%`, right: `${barWidthPct}%` }}
+          >
+            <div className="guide-v" style={{ left: '33.33%' }} />
+            <div className="guide-v" style={{ left: '66.66%' }} />
+            <div className="guide-h" style={{ top: '33.33%' }} />
+            <div className="guide-h" style={{ top: '66.66%' }} />
+            <div className="guide-safe" />
+          </div>
+        )}
+        {device.cutout}
+      </div>
       {/* Keep the keyboard on the scene, so the arrow keys still move the camera after picking a tool */}
       <div className="viewport-tools" inert={playing} role="toolbar" aria-label="Viewport tools" onMouseDown={(e) => e.preventDefault()}>
         <div>
@@ -72,9 +116,29 @@ export function ViewportPanel() {
           >
             <PanelsTopLeft size={16} />
           </button>
+          <button
+            type="button"
+            className={`icon-button ${cinema.previewActive ? 'active' : ''}`}
+            title="Open Cinema Studio"
+            aria-label="Cinema Studio"
+            onClick={() => openPanel('cinema')}
+          >
+            <Film size={16} />
+          </button>
         </div>
       </div>
+      {(cinema.recording.status !== 'idle' || cinema.replayRecording || cinema.previewActive) && (
+        <div className="viewport-cinema-badge">
+          {cinema.recording.status === 'recording' && <span className="cinema-pill recording"><span className="cinema-dot" /> REC</span>}
+          {cinema.recording.status === 'rendering' && <span className="cinema-pill rendering">RENDER {Math.round(cinema.recording.progress * 100)}%</span>}
+          {cinema.replayRecording && <span className="cinema-pill recording"><span className="cinema-dot" /> REPLAY REC</span>}
+          {cinema.previewActive && !cinema.recording.status.startsWith('r') && (
+            <span className="cinema-pill director">{cinema.activeReplayId ? 'DIRECTOR REPLAY' : 'CINEMA PREVIEW'}</span>
+          )}
+        </div>
+      )}
       <Statistics />
+      {device.picker}
       {(loadingScene || loadingModels > 0) && (
         <p className="viewport-loading" role="status">{loadingScene ? 'Opening scene…' : `Loading ${loadingModels} models…`}</p>
       )}

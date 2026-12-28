@@ -109,6 +109,10 @@ export function styleOf(v: UiValues, placement: Placement, href: string | null =
   };
 }
 
+/** Address of a picture. One that a script drew carries itself and is no file of the project. */
+export const pictureHref = (image: string, hrefOf?: (url: string) => string | null): string | null =>
+  !image ? null : /^(data|blob):/.test(image) || !hrefOf ? image : hrefOf(image);
+
 /** The part of the UI that belongs to one object. */
 export class UiElement {
   /** @internal */
@@ -235,7 +239,7 @@ export class UiElement {
   draw(): void {
     const { node, fill, label, values } = this;
     if (!node || !fill || !label) return;
-    const href = values.image ? (this.options.hrefOf ?? ((url: string) => url))(values.image) : null;
+    const href = pictureHref(values.image, this.options.hrefOf);
     for (const [name, value] of Object.entries(styleOf(values, this.placement, href))) node.style.setProperty(name, value);
     if (this.options.editing) node.style.setProperty('pointer-events', values.anchor === 'Stretch' && this.placement === 'free' ? 'none' : 'auto');
     node.style.opacity = this.off ? '0.5' : '1';
@@ -324,6 +328,8 @@ export class Overlay {
     if (!document.getElementById('creeper-ui')) document.head.append(Object.assign(document.createElement('style'), { id: 'creeper-ui', textContent: STYLE }));
     this.root = Object.assign(document.createElement('div'), { className: 'creeper-ui' });
     this.root.style.cssText = 'display: block; position: absolute; inset: 0; overflow: hidden; isolation: isolate; pointer-events: none';
+    // Not a space inside it: `update` reads it to keep screen canvases clear of a notch and rounded corners
+    this.root.style.padding = 'env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)';
     this.root.append(this.stage.node!);
   }
 
@@ -405,11 +411,15 @@ export class Overlay {
     const { clientWidth: width, clientHeight: height } = root;
     if (!width || !height) return;
     camera.updateMatrixWorld();
+    // What is in the world keeps the whole screen, as the picture behind it does
+    const padding = getComputedStyle(root);
+    const inset = (side: string) => parseFloat(side) || 0;
+    const [top, right, bottom, left] = [inset(padding.paddingTop), inset(padding.paddingRight), inset(padding.paddingBottom), inset(padding.paddingLeft)];
     for (const canvas of [this.stage, ...this.canvases.values()]) {
       const { values, object, node } = canvas;
       const scale = canvas.scale = Math.min(width, height) / Math.max(values.units, 1);
       if (values.space === 'Screen') {
-        Object.assign(node!.style, { display: values.enabled ? 'block' : 'none', width: `${width / scale}px`, height: `${height / scale}px`, transform: `scale(${scale})` });
+        Object.assign(node!.style, { display: values.enabled ? 'block' : 'none', left: `${left}px`, top: `${top}px`, width: `${(width - left - right) / scale}px`, height: `${(height - top - bottom) / scale}px`, transform: `scale(${scale})` });
         continue;
       }
       // It has no size: its elements are around the place of the object

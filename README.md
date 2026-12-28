@@ -143,6 +143,15 @@ this.game.playSound('/models/sounds/hit.wav', { position: this.object.position, 
 this.game.volume = 0.8;                        // of everything
 ```
 
+## Speed
+
+For weak phones a game can draw less. The editor follows only the first.
+
+```ts
+this.game.renderScale = 0.6;  // fewer pixels: 1 is sharp
+this.game.maxFps = 30;        // saves power; 0 is no limit
+```
+
 ## UI
 
 **Object → UI** makes a *Text*, *Button*, *Input*, *Image*, *Bar* (health, loading) or *Panel*. It goes on a **Canvas**, which is made with the first one.
@@ -192,10 +201,18 @@ update() {
 `animator.state` is the name of the state, and `animator.play('Die')` goes to one without a transition. The states are part of the
 component; make a prefab to use them on many characters. There are no animation events, layers or root motion yet.
 
+## Device preview
+
+The list at the bottom right of the viewport shows the scene on an iPhone or iPad screen, upright or rotated, while
+editing and playing. It copies the size, the rounded corners, the Dynamic Island and the home bar, so you see what they
+cover. While playing, the game is told about a touch, so controls that appear on the first touch show up and can be
+tried with the mouse; a game that only asks the browser what device it is still sees a computer. It is not Safari or iOS: test speed, sound and touch with several fingers on a real device.
+
 ## Playing together
 
 **Object → Network Manager** turns a game into one for several players, on [Colyseus](https://colyseus.io). It is client–server: the server
-decides, and a player only asks. Players of the same project meet in a room. The editor starts the server.
+decides, and a player only asks. Players who join from the same scene of a project meet in a room, so each
+scene can be a place of its own; a server script that calls `loadScene` keeps its room together. The editor starts the server.
 
 To try it, press the button with the person and the plus beside Play: the game starts here and in a second window, without a build. A window
 that is hidden stands still, so put them side by side. The server reads the saved files, so shared objects start where the saved scene has them.
@@ -305,7 +322,7 @@ it is tried again.
 `env` has the variables of the machine and of a `.env` file in the project folder, or beside `server.mjs` on the released server. So moving to
 another backend is another `.env`. Keep that file out of git. It is not part of a build, and `env` is empty in scripts of the player.
 
-**In the game**, `this.game.net` has `connect({ how: 'quick' | 'create' | 'code', code, name, private })`, `leave`, `rooms()`, `code` (to invite),
+**In the game**, `this.game.net` has `connect({ how: 'quick' | 'create' | 'code', code, name, private })`, `leave`, `rooms()` (code, scene and players of each), `code` (to invite),
 `players`, `vars`, `call`, `on(type, …)`, `idOf(object)`, `owner` and `isOwner`. Scripts have `isOwner` and `sync`, and hear `onNetworkSpawn`,
 `onOwnerChanged`, `onSync`, `onPlayerJoin` and `onPlayerLeave`. Offline, `sync` and `vars` can be set as usual.
 
@@ -321,6 +338,7 @@ itself. There is no prediction or lag compensation. Only the object with the Net
 with Node.js 20.12 or newer and run `node server.mjs`. `PORT` changes the port (2567) and `DATA` the folder it keeps players in (`data` beside it): **back
 that folder up**, and run one server for it. Put the address in *Server* before you build. A game on `https` needs `wss`, so put the server behind
 a proxy with a certificate; passwords must not travel without one. `bun run server path/to/project` does the same from the project itself.
+`bun run build path/to/project` is **Build** without the editor, for CI.
 
 ## Scripts
 

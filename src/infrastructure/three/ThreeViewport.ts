@@ -1,14 +1,21 @@
-import { CAMERA, Input, POST_PROCESSING, PostProcessor, aimCamera, animatedPart, applyAmbient, createGame, enableShadows, readPost, type Game, type NetTransport, type SceneData, type ScriptClass } from 'creeper';
+import {
+  CAMERA, CinemaPlayer, Input, POST_PROCESSING, PostProcessor, ReplayRecorder, aimCamera, animatedPart, applyAmbient, applyReplayFrame,
+  createGame, enableShadows, readPost, type Game, type NetTransport, type ReplayClip, type SceneData, type ScriptClass,
+} from 'creeper';
 import {
   AudioLoader, Box3, Box3Helper, Color, DirectionalLight, GridHelper, Group, HemisphereLight, Light, Matrix4, Object3D, Plane,
-  Mesh, PerspectiveCamera, Raycaster, Scene, Timer, Vector2, Vector3, WebGLRenderer, type Intersection, type LineBasicMaterial, type Material,
+  Mesh, PerspectiveCamera, Quaternion, Raycaster, Scene, Timer, Vector2, Vector3, WebGLRenderer,
+  type Intersection, type LineBasicMaterial, type Material,
 } from 'three';
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
 import { ViewHelper } from 'three/examples/jsm/helpers/ViewHelper.js';
 import type { Editor } from '../../application/editor';
 import type { EditorState } from '../../application/editorState';
-import type { PlayWorld, Viewport, ViewportStats } from '../../application/ports';
+import type {
+  CinemaViewportState, PlayWorld, ReplayCameraMode, ReplaySummary, VideoRenderOptions, Viewport, ViewportStats,
+} from '../../application/ports';
 import { Store } from '../../application/store';
+import type { CinemaSequence } from '../../domain/cinema';
 import type { JsonObject } from '../../domain/json';
 import { componentsOf, instanceIdOf } from '../../domain/prefab';
 import type { Project } from '../../domain/project';
@@ -25,6 +32,7 @@ import { isHelper } from './gizmos';
 import { ModelLoader } from './ModelLoader';
 import { SceneMirror, findNode, readTransform } from './SceneMirror';
 import { Sky } from './Sky';
+import { VideoRecorder } from './VideoRecorder';
 
 const SNAP = { translate: 0.5, rotate: Math.PI / 12, scale: 0.1 };
 const CLICK_DISTANCE = 4;
@@ -45,6 +53,24 @@ export class ThreeViewport implements Viewport {
     loadingModels: 0, ...SILENCE, fps: null, frameMs: 0, renderMs: 0, drawCalls: 0, savedCalls: 0, triangles: 0, vertices: 0,
     materialChanges: 0, shadowCasters: 0, skinnedMeshes: 0, animations: 0, width: 0, height: 0, screenBytes: 0,
   });
+  readonly cinema = new Store<CinemaViewportState>({
+    previewActive: false,
+    lookThrough: false,
+    letterbox: 'Free',
+    guides: false,
+    recording: { status: 'idle', progress: 0, elapsed: 0, frames: 0, lastFile: null, error: null },
+    replayAutoRecord: false,
+    replayRecording: false,
+    replays: [],
+    activeReplayId: null,
+    replayCameraMode: 'original',
+    replayFollowPath: '',
+  });
+  private readonly videoRecorder = new VideoRecorder();
+  private readonly replayRecorder = new ReplayRecorder(30, 120);
+  private readonly replayClips = new Map<string, ReplayClip>();
+  private readonly cinemaCamera = new PerspectiveCamera(60, 16 / 9, 0.1, 1000);
+  private mirrorSnapshot: Map<Object3D, { pos: Vector3; quat: Quaternion; scale: Vector3; visible: boolean }> | null = null;
   private readonly meter = new FrameMeter((rate) => this.stats.set({ ...rate, ...this.readAudio() }));
   private readonly audio = new AudioMeter();
   private readonly counter: DrawCounter;
@@ -90,7 +116,7 @@ export class ThreeViewport implements Viewport {
     private readonly scriptsOf: () => Readonly<Record<string, ScriptClass>>,
     private readonly net?: NetTransport,
   ) {
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    this.scalePicture(1);
     this.renderer.info.autoReset = false;
     this.renderer.shadowMap.enabled = true; // costs nothing until a script adds a light that casts shadows
     this.counter = new DrawCounter(this.renderer);
@@ -182,6 +208,10 @@ export class ThreeViewport implements Viewport {
       const dt = Math.min(this.timer.getDelta(), 0.05);
       if (this.game) {
         this.game.update(dt);
+        this.scalePicture(this.game.renderScale);
+        if (this.replayRecorder.recording) {
+          this.replayRecorder.capture(dt, this.game.root, this.game.camera);
+        }
         this.rig.mouse = !this.game.cameraObject && !this.game.input.mouseCaptured;
       }
       const moving = this.rig.update(dt);
@@ -195,6 +225,11 @@ export class ThreeViewport implements Viewport {
     });
   };
 
+  private scalePicture(scale: number): void {
+    const ratio = Math.min(devicePixelRatio, 2) * scale;
+    if (this.renderer.getPixelRatio() !== ratio) this.renderer.setPixelRatio(ratio);
+  }
+
   private readAudio(): AudioLevels {
     return this.game ? this.audio.read([this.game.root, this.rig.camera]) : SILENCE;
   }
@@ -203,10 +238,30 @@ export class ThreeViewport implements Viewport {
     const { info } = this.renderer;
     info.reset();
     this.renderer.autoClear = true;
+    const lookThrough = !this.game && this.cinema.getState().lookThrough;
+    const hidden: Object3D[] = [];
+    if (lookThrough) {
+      for (const node of [this.grid, this.outlines, this.gizmo.getHelper()]) {
+        if (node.visible) { node.visible = false; hidden.push(node); }
+      }
+      this.mirror.root.traverseVisible((node) => {
+        if (isHelper(node)) { node.visible = false; hidden.push(node); }
+      });
+      const size = this.renderer.getSize(new Vector2());
+      if (size.x > 0 && size.y > 0) {
+        const aspect = size.x / size.y;
+        if (this.cinemaCamera.aspect !== aspect) {
+          this.cinemaCamera.aspect = aspect;
+          this.cinemaCamera.updateProjectionMatrix();
+        }
+      }
+    }
+    const activeCamera = lookThrough ? this.cinemaCamera : this.rig.camera;
     // The game does this for its own lights
-    if (!this.game) this.mirror.lighting.update(this.rig.camera);
-    this.post.render(this.world, this.rig.camera, this.game?.postProcessing() ?? null);
-    if (!this.game) this.mirror.overlay.update(this.rig.camera);
+    if (!this.game) this.mirror.lighting.update(activeCamera);
+    this.post.render(this.world, activeCamera, this.game?.postProcessing() ?? null);
+    if (!this.game) this.mirror.overlay.update(activeCamera);
+    for (const node of hidden) node.visible = true;
     const { width, height } = this.canvas;
     const { counter } = this;
     const next = {
@@ -217,9 +272,9 @@ export class ThreeViewport implements Viewport {
       width, height, screenBytes: width * height * this.bytesPerPixel + this.post.bytes,
     };
 
-    this.drawPreview();
+    if (!lookThrough) this.drawPreview();
     this.renderer.autoClear = false;
-    if (!this.game?.cameraObject) this.compass.render(this.renderer);
+    if (!this.game?.cameraObject && !lookThrough && this.zoom() === 1) this.compass.render(this.renderer);
     counter.reset();
     const current = this.stats.getState();
     if ((Object.keys(next) as (keyof typeof next)[]).some((key) => next[key] !== current[key])) this.stats.set(next);
@@ -248,7 +303,7 @@ export class ThreeViewport implements Viewport {
       preview.aspect = width / height;
       preview.updateProjectionMatrix();
     }
-    aimCamera(preview, object, data);
+    aimCamera(preview, object, data, { find: (p) => findNode(this.mirror.root, p.split('/')), time: 0 });
     this.mirror.lighting.update(preview);
     renderer.setScissorTest(true);
     renderer.setScissor(margin, margin, width + 2 * border, height + 2 * border);
@@ -308,12 +363,17 @@ export class ThreeViewport implements Viewport {
     }
     this.game = game;
     this.playMaterials = materials;
+    this.stopCinemaPreview();
     this.showAuthoring(false);
     this.rig.lend();
     this.rig.mouse = !game.cameraObject;
     this.world.add(game.root);
     game.input.listen(this.canvas);
     this.canvas.focus({ preventScroll: true });
+    if (this.cinema.getState().replayAutoRecord) {
+      this.replayRecorder.start();
+      this.cinema.set({ replayRecording: true });
+    }
     this.invalidate();
     return true;
   }
@@ -321,6 +381,14 @@ export class ThreeViewport implements Viewport {
   stop(): void {
     this.playToken++;
     const { game } = this;
+    if (this.replayRecorder.recording) {
+      const clip = this.replayRecorder.stop(`${this.editor.state.scene?.name ?? 'Scene'} · ${new Date().toLocaleTimeString()}`);
+      if (clip) {
+        this.replayClips.set(clip.id, clip);
+        this.syncReplaySummaries();
+      }
+      this.cinema.set({ replayRecording: false });
+    }
     this.game = null;
     game?.destroy();
     if (this.surround) {
@@ -333,6 +401,7 @@ export class ThreeViewport implements Viewport {
     if (!game) return;
     for (const material of this.playMaterials?.values() ?? []) material.dispose();
     this.playMaterials = null;
+    this.scalePicture(1);
     this.rig.takeBack();
     this.showAuthoring(true);
     this.updateSelection();
@@ -503,7 +572,7 @@ export class ThreeViewport implements Viewport {
     });
     this.canvas.addEventListener('pointerup', (e) => {
       if (e.button !== 0 || gizmoUsed || down.distanceTo(new Vector2(e.clientX, e.clientY)) > CLICK_DISTANCE) return;
-      if (!this.game?.cameraObject && this.compass.handleClick(e)) return this.invalidate();
+      if (!this.game?.cameraObject && this.zoom() === 1 && this.compass.handleClick(e)) return this.invalidate();
       if (this.game) return;
       this.click(e);
     });
@@ -527,7 +596,7 @@ export class ThreeViewport implements Viewport {
       if (element.placement === 'row' || inner.id !== entity.id) return;
 
       const { node, values: { x, y } } = element;
-      const scale = overlay.scaleOf(element);
+      const scale = overlay.scaleOf(element) * this.zoom();
       const mergeKey = `ui-drag-${++gesture}`;
       const listening = new AbortController();
       const { signal } = listening;
@@ -556,6 +625,13 @@ export class ThreeViewport implements Viewport {
       }, { signal });
       window.addEventListener('pointercancel', end, { signal });
     });
+  }
+
+  /** Pixels of the page in a pixel of the canvas; below 1 when a device preview is shrunk to fit. */
+  private zoom(): number {
+    const { clientWidth } = this.canvas;
+    const zoom = clientWidth ? this.canvas.getBoundingClientRect().width / clientWidth : 1;
+    return Math.abs(zoom - 1) < 0.01 ? 1 : zoom;
   }
 
   private aim(clientX: number, clientY: number): void {
@@ -727,6 +803,310 @@ export class ThreeViewport implements Viewport {
     const model = this.mirror.objectOf(modelId);
     const node = model && findNode(model, nodePath);
     return node ? normalizeTransform(readTransform(node)) : null;
+  }
+
+  // --- Cinema Preview, Video Recorder & Rockstar Replay Director Mode -------
+
+  private ensureMirrorSnapshot(): void {
+    if (this.mirrorSnapshot) return;
+    const snap = new Map<Object3D, { pos: Vector3; quat: Quaternion; scale: Vector3; visible: boolean }>();
+    this.mirror.root.traverse((obj) => {
+      if (obj === this.mirror.root || isHelper(obj)) return;
+      snap.set(obj, {
+        pos: obj.position.clone(),
+        quat: obj.quaternion.clone(),
+        scale: obj.scale.clone(),
+        visible: obj.visible,
+      });
+    });
+    this.mirrorSnapshot = snap;
+  }
+
+  private restoreMirrorSnapshot(): void {
+    if (!this.mirrorSnapshot) return;
+    for (const [obj, saved] of this.mirrorSnapshot) {
+      obj.position.copy(saved.pos);
+      obj.quaternion.copy(saved.quat);
+      obj.scale.copy(saved.scale);
+      obj.visible = saved.visible;
+    }
+    this.mirrorSnapshot = null;
+    this.mirror.root.updateMatrixWorld(true);
+  }
+
+  private findInMirror = (path: string): Object3D | null => findNode(this.mirror.root, path.split('/'));
+
+  previewCinema(
+    sequence: CinemaSequence,
+    time: number,
+    options?: { lookThrough?: boolean; letterbox?: string; guides?: boolean },
+  ): void {
+    if (this.game) return;
+    this.ensureMirrorSnapshot();
+    // Reset to rest pose before evaluating so removed keyframes/tracks do not leave stale values
+    for (const [obj, saved] of this.mirrorSnapshot!) {
+      obj.position.copy(saved.pos);
+      obj.quaternion.copy(saved.quat);
+      obj.scale.copy(saved.scale);
+      obj.visible = saved.visible;
+    }
+    const player = new CinemaPlayer({ enabled: true, sequence });
+    player.seek(time, { camera: this.cinemaCamera, find: this.findInMirror });
+    // If no camera track drove the cinema camera, fall back to the selected camera or rig camera
+    if (!player.controlsCamera) {
+      const selected = this.editor.state.selection.at(-1);
+      const selectedObj = selected ? this.mirror.objectOf(selected) : null;
+      if (selectedObj?.userData.camera) {
+        aimCamera(this.cinemaCamera, selectedObj, selectedObj.userData.camera, { find: this.findInMirror, time });
+      } else {
+        this.cinemaCamera.position.copy(this.rig.camera.position);
+        this.cinemaCamera.quaternion.copy(this.rig.camera.quaternion);
+        this.cinemaCamera.fov = this.rig.camera.fov;
+        this.cinemaCamera.updateProjectionMatrix();
+      }
+    }
+    this.mirror.root.updateMatrixWorld(true);
+    const prev = this.cinema.getState();
+    this.cinema.set({
+      previewActive: true,
+      lookThrough: options?.lookThrough ?? prev.lookThrough,
+      letterbox: options?.letterbox ?? prev.letterbox,
+      guides: options?.guides ?? prev.guides,
+    });
+    this.invalidate();
+  }
+
+  stopCinemaPreview(): void {
+    if (this.mirrorSnapshot) this.restoreMirrorSnapshot();
+    const prev = this.cinema.getState();
+    if (prev.previewActive || prev.lookThrough || prev.activeReplayId) {
+      this.cinema.set({ previewActive: false, lookThrough: false, activeReplayId: null });
+    }
+    this.invalidate();
+  }
+
+  setViewportFraming(letterbox: string, guides: boolean): void {
+    this.cinema.set({ letterbox, guides });
+    this.invalidate();
+  }
+
+  startRealtimeRecording(options: VideoRenderOptions): void {
+    if (this.videoRecorder.active) return;
+    this.cinema.set({
+      recording: { status: 'recording', progress: 0, elapsed: 0, frames: 0, lastFile: null, error: null },
+    });
+    this.videoRecorder.startRealtime(this.canvas, options, {
+      onProgress: ({ progress, elapsed, frames }) => {
+        this.cinema.set({
+          recording: { ...this.cinema.getState().recording, status: 'recording', progress, elapsed, frames },
+        });
+      },
+      onError: (error) => {
+        this.editor.log('error', error);
+        this.cinema.set({
+          recording: { status: 'idle', progress: 0, elapsed: 0, frames: 0, lastFile: null, error },
+        });
+      },
+      onFinish: (filename) => {
+        this.editor.log('success', `Saved video ${filename}`);
+        this.cinema.set({
+          recording: { status: 'idle', progress: 1, elapsed: 0, frames: 0, lastFile: filename, error: null },
+        });
+      },
+    });
+  }
+
+  async stopRecording(cancel = false): Promise<void> {
+    await this.videoRecorder.stop(cancel);
+    if (cancel) {
+      this.cinema.set({
+        recording: { status: 'idle', progress: 0, elapsed: 0, frames: 0, lastFile: null, error: null },
+      });
+    }
+  }
+
+  async renderCinemaVideo(sequence: CinemaSequence, options: VideoRenderOptions): Promise<void> {
+    if (this.videoRecorder.active || this.game) return;
+    const prevSize = this.renderer.getSize(new Vector2());
+    const prevPixelRatio = this.renderer.getPixelRatio();
+    const prevState = this.cinema.getState();
+
+    this.cinema.set({
+      lookThrough: true,
+      recording: { status: 'rendering', progress: 0, elapsed: 0, frames: 0, lastFile: null, error: null },
+    });
+    this.renderer.setPixelRatio(1);
+    this.renderer.setSize(options.width, options.height, false);
+    this.cinemaCamera.aspect = options.width / options.height;
+    this.cinemaCamera.updateProjectionMatrix();
+
+    try {
+      await this.videoRecorder.renderOffline(
+        this.canvas,
+        sequence.duration,
+        options,
+        (t) => {
+          this.previewCinema(sequence, t, { lookThrough: true });
+          this.draw();
+        },
+        {
+          onProgress: ({ progress, elapsed, frames }) => {
+            this.cinema.set({
+              recording: { ...this.cinema.getState().recording, status: 'rendering', progress, elapsed, frames },
+            });
+          },
+          onError: (error) => {
+            this.editor.log('error', error);
+            this.cinema.set({
+              recording: { status: 'idle', progress: 0, elapsed: 0, frames: 0, lastFile: null, error },
+            });
+          },
+          onFinish: (filename) => {
+            this.editor.log('success', `Rendered movie ${filename}`);
+            this.cinema.set({
+              recording: { status: 'idle', progress: 1, elapsed: sequence.duration, frames: 0, lastFile: filename, error: null },
+            });
+          },
+        },
+      );
+    } finally {
+      this.renderer.setPixelRatio(prevPixelRatio);
+      this.renderer.setSize(prevSize.x, prevSize.y, false);
+      this.cinema.set({ lookThrough: prevState.lookThrough });
+      this.invalidate();
+    }
+  }
+
+  async renderReplayVideo(replayId: string, options: VideoRenderOptions, directorCuts?: CinemaSequence | null): Promise<void> {
+    const clip = this.replayClips.get(replayId);
+    if (!clip || this.videoRecorder.active || this.game) return;
+    const prevSize = this.renderer.getSize(new Vector2());
+    const prevPixelRatio = this.renderer.getPixelRatio();
+    const prevState = this.cinema.getState();
+
+    this.enterReplay(replayId);
+    this.cinema.set({
+      lookThrough: this.cinema.getState().replayCameraMode !== 'free' || Boolean(directorCuts),
+      recording: { status: 'rendering', progress: 0, elapsed: 0, frames: 0, lastFile: null, error: null },
+    });
+    this.renderer.setPixelRatio(1);
+    this.renderer.setSize(options.width, options.height, false);
+    this.cinemaCamera.aspect = options.width / options.height;
+    this.cinemaCamera.updateProjectionMatrix();
+    this.rig.camera.aspect = options.width / options.height;
+    this.rig.camera.updateProjectionMatrix();
+
+    try {
+      await this.videoRecorder.renderOffline(
+        this.canvas,
+        clip.duration,
+        options,
+        (t) => {
+          this.scrubReplay(t, directorCuts);
+          this.draw();
+        },
+        {
+          onProgress: ({ progress, elapsed, frames }) => {
+            this.cinema.set({
+              recording: { ...this.cinema.getState().recording, status: 'rendering', progress, elapsed, frames },
+            });
+          },
+          onError: (error) => {
+            this.editor.log('error', error);
+            this.cinema.set({
+              recording: { status: 'idle', progress: 0, elapsed: 0, frames: 0, lastFile: null, error },
+            });
+          },
+          onFinish: (filename) => {
+            this.editor.log('success', `Rendered replay movie ${filename}`);
+            this.cinema.set({
+              recording: { status: 'idle', progress: 1, elapsed: clip.duration, frames: 0, lastFile: filename, error: null },
+            });
+          },
+        },
+      );
+    } finally {
+      this.renderer.setPixelRatio(prevPixelRatio);
+      this.renderer.setSize(prevSize.x, prevSize.y, false);
+      this.rig.camera.aspect = prevSize.x / Math.max(1, prevSize.y);
+      this.rig.camera.updateProjectionMatrix();
+      this.cinema.set({ lookThrough: prevState.lookThrough });
+      this.invalidate();
+    }
+  }
+
+  setReplayAutoRecord(enabled: boolean): void {
+    this.cinema.set({ replayAutoRecord: enabled });
+  }
+
+  enterReplay(replayId: string): void {
+    const clip = this.replayClips.get(replayId);
+    if (!clip || this.game) return;
+    this.ensureMirrorSnapshot();
+    const mode = this.cinema.getState().replayCameraMode;
+    this.cinema.set({
+      previewActive: true,
+      activeReplayId: replayId,
+      lookThrough: mode !== 'free',
+    });
+    this.scrubReplay(0);
+  }
+
+  scrubReplay(time: number, directorCuts?: CinemaSequence | null): void {
+    const { activeReplayId, replayCameraMode, replayFollowPath } = this.cinema.getState();
+    const clip = activeReplayId ? this.replayClips.get(activeReplayId) : null;
+    if (!clip || this.game) return;
+    this.ensureMirrorSnapshot();
+
+    const useOriginalCam = replayCameraMode === 'original' && !directorCuts;
+    applyReplayFrame(clip, time, this.mirror.root, useOriginalCam ? this.cinemaCamera : null);
+    this.mirror.root.updateMatrixWorld(true);
+
+    if (directorCuts) {
+      const player = new CinemaPlayer({ enabled: true, sequence: directorCuts });
+      player.seek(time, { camera: this.cinemaCamera, find: this.findInMirror });
+    } else if (replayCameraMode === 'follow' && replayFollowPath) {
+      const target = this.findInMirror(replayFollowPath);
+      if (target) {
+        const pos = target.getWorldPosition(new Vector3());
+        this.cinemaCamera.position.set(pos.x, pos.y + 2.5, pos.z + 6);
+        this.cinemaCamera.lookAt(pos);
+        this.cinemaCamera.updateMatrixWorld(true);
+      }
+    }
+    this.invalidate();
+  }
+
+  setReplayCamera(mode: ReplayCameraMode, followPath?: string): void {
+    this.cinema.set({
+      replayCameraMode: mode,
+      ...(followPath !== undefined ? { replayFollowPath: followPath } : {}),
+      lookThrough: mode !== 'free',
+    });
+    this.invalidate();
+  }
+
+  exitReplay(): void {
+    this.stopCinemaPreview();
+  }
+
+  deleteReplay(replayId: string): void {
+    if (this.cinema.getState().activeReplayId === replayId) this.exitReplay();
+    this.replayClips.delete(replayId);
+    this.syncReplaySummaries();
+  }
+
+  private syncReplaySummaries(): void {
+    const replays: ReplaySummary[] = [...this.replayClips.values()].map((clip) => ({
+      id: clip.id,
+      name: clip.name,
+      createdAt: clip.createdAt,
+      duration: clip.duration,
+      frameCount: clip.frames.length,
+      sampleRate: clip.sampleRate,
+      objectPaths: Object.keys(clip.frames[0]?.objects ?? {}),
+    })).sort((a, b) => b.createdAt - a.createdAt);
+    this.cinema.set({ replays });
   }
 }
 

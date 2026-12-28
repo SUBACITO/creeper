@@ -1,8 +1,9 @@
 import { DockviewDefaultTab, DockviewReact, type DockviewApi, type DockviewReadyEvent, type IDockviewPanelHeaderProps, type IDockviewPanelProps } from 'dockview-react';
-import { Folder, Globe, Workflow, Layers, SlidersHorizontal, SquareTerminal, Video, type LucideIcon } from 'lucide-react';
+import { Film, Folder, Globe, Workflow, Layers, SlidersHorizontal, SquareTerminal, Video, type LucideIcon } from 'lucide-react';
 import { Fragment, type FunctionComponent, type ReactNode } from 'react';
 import { PanelBoundary } from './components/PanelBoundary';
 import { AnimatorPanel } from './panels/AnimatorPanel';
+import { CinemaPanel } from './panels/CinemaPanel';
 import { ConsolePanel } from './panels/ConsolePanel';
 import { HierarchyPanel } from './panels/HierarchyPanel';
 import { InspectorPanel } from './panels/InspectorPanel';
@@ -21,6 +22,7 @@ const PANELS = {
   assets: { title: 'Project', icon: Folder, component: ProjectPanel },
   console: { title: 'Console', icon: SquareTerminal, component: ConsolePanel },
   animator: { title: 'Animator', icon: Workflow, component: AnimatorPanel },
+  cinema: { title: 'Cinema', icon: Film, component: CinemaPanel },
 } satisfies Record<string, { title: string; icon: LucideIcon; component: FunctionComponent }>;
 
 export type PanelId = keyof typeof PANELS;
@@ -75,8 +77,8 @@ export function togglePanel(api: DockviewApi, id: PanelId): void {
   const open = api.getPanel(id);
   if (open) return open.api.close();
   const beside = ['assets', 'console'].find((other) => api.getPanel(other));
-  if (id === 'animator' && beside) api.addPanel({ ...panel(id), position: { referencePanel: beside, direction: 'within' } });
-  else api.addPanel({ ...panel(id), position: { direction: id === 'assets' || id === 'console' || id === 'animator' ? 'below' : 'right' }, initialWidth: 300, initialHeight: 230 });
+  if ((id === 'animator' || id === 'cinema') && beside) api.addPanel({ ...panel(id), position: { referencePanel: beside, direction: 'within' } });
+  else api.addPanel({ ...panel(id), position: { direction: id === 'assets' || id === 'console' || id === 'animator' || id === 'cinema' ? 'below' : 'right' }, initialWidth: 300, initialHeight: 230 });
 }
 
 export function Dock({ onReady }: { onReady: (api: DockviewApi) => void }) {
