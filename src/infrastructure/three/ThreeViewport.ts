@@ -59,7 +59,7 @@ export class ThreeViewport implements Viewport {
     letterbox: 'Free',
     guides: false,
     recording: { status: 'idle', progress: 0, elapsed: 0, frames: 0, lastFile: null, error: null },
-    replayAutoRecord: true,
+    replayAutoRecord: false,
     replayRecording: false,
     replays: [],
     activeReplayId: null,
@@ -267,7 +267,7 @@ export class ThreeViewport implements Viewport {
 
     if (!lookThrough) this.drawPreview();
     this.renderer.autoClear = false;
-    if (!this.game?.cameraObject && !lookThrough) this.compass.render(this.renderer);
+    if (!this.game?.cameraObject && !lookThrough && this.zoom() === 1) this.compass.render(this.renderer);
     counter.reset();
     const current = this.stats.getState();
     if ((Object.keys(next) as (keyof typeof next)[]).some((key) => next[key] !== current[key])) this.stats.set(next);
@@ -562,7 +562,7 @@ export class ThreeViewport implements Viewport {
     });
     this.canvas.addEventListener('pointerup', (e) => {
       if (e.button !== 0 || gizmoUsed || down.distanceTo(new Vector2(e.clientX, e.clientY)) > CLICK_DISTANCE) return;
-      if (!this.game?.cameraObject && this.compass.handleClick(e)) return this.invalidate();
+      if (!this.game?.cameraObject && this.zoom() === 1 && this.compass.handleClick(e)) return this.invalidate();
       if (this.game) return;
       this.click(e);
     });
@@ -586,7 +586,7 @@ export class ThreeViewport implements Viewport {
       if (element.placement === 'row' || inner.id !== entity.id) return;
 
       const { node, values: { x, y } } = element;
-      const scale = overlay.scaleOf(element);
+      const scale = overlay.scaleOf(element) * this.zoom();
       const mergeKey = `ui-drag-${++gesture}`;
       const listening = new AbortController();
       const { signal } = listening;
@@ -615,6 +615,13 @@ export class ThreeViewport implements Viewport {
       }, { signal });
       window.addEventListener('pointercancel', end, { signal });
     });
+  }
+
+  /** Pixels of the page in a pixel of the canvas; below 1 when a device preview is shrunk to fit. */
+  private zoom(): number {
+    const { clientWidth } = this.canvas;
+    const zoom = clientWidth ? this.canvas.getBoundingClientRect().width / clientWidth : 1;
+    return Math.abs(zoom - 1) < 0.01 ? 1 : zoom;
   }
 
   private aim(clientX: number, clientY: number): void {
