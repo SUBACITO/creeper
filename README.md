@@ -303,6 +303,7 @@ itself. There is no prediction or lag compensation. Only the object with the Net
 with Node.js 20.12 or newer and run `node server.mjs`. `PORT` changes the port (2567) and `DATA` the folder it keeps players in (`data` beside it): **back
 that folder up**, and run one server for it. Put the address in *Server* before you build. A game on `https` needs `wss`, so put the server behind
 a proxy with a certificate; passwords must not travel without one. `bun run server path/to/project` does the same from the project itself.
+`bun run build path/to/project` is **Build** without the editor, for CI.
 
 ## Scripts
 
