@@ -8,6 +8,7 @@ import type { Entity, EntityId, SceneDocument } from '../domain/scene';
 import { AUDIO_COMPONENT, AUDIO_SCHEMA } from '../domain/audio';
 import { CANVAS_COMPONENT, CANVAS_SCHEMA, UI_COMPONENT, createUi, isScreenCanvas, isUi, type UiKind } from '../domain/ui';
 import { BUILT_IN, CAMERA_COMPONENT, CAMERA_SCHEMA, FOLLOW_VIEW } from '../domain/builtIn';
+import { CINEMA_COMPONENT, CINEMA_SCHEMA, DEFAULT_WAYPOINTS, DOLLY_TRACK_COMPONENT, DOLLY_TRACK_SCHEMA, writeWaypoints } from '../domain/cinema';
 import { BUILT_IN_SETTINGS, LIGHTS, LIGHT_COMPONENT, LIGHT_SCHEMA, MATERIAL_COMPONENT, MATERIAL_SCHEMA, type LightKind } from '../domain/looks';
 import { PHYSICS, SHAPE_COLLIDERS } from '../domain/physics';
 import { SHAPES, SHAPE_COMPONENT, SHAPE_SCHEMA, type ShapeName } from '../domain/shapes';
@@ -336,6 +337,31 @@ export class Editor {
     const components = { [CAMERA_COMPONENT]: createDefaults(CAMERA_SCHEMA) };
     this.apply('Create camera', (scene) => scenes.setTransforms(
       scenes.addEntity(scene, scenes.createEntity({ id, kind: 'group', name: 'Camera', parentId, components })),
+      new Map([[id, transform]]),
+    ), { selection: [id] });
+  }
+
+  /** Create a Cinema sequence director object. */
+  createCinema(inside: EntityId | null = null): void {
+    const parentId = this.home(inside);
+    const id = this.newId();
+    const components = { [CINEMA_COMPONENT]: createDefaults(CINEMA_SCHEMA) };
+    this.apply('Create cinema sequence', (scene) => scenes.addEntity(
+      scene,
+      scenes.createEntity({ id, kind: 'group', name: 'Cinema', parentId, components }),
+    ), { selection: [id] });
+  }
+
+  /** Create a Dolly Track spline for smooth camera movement. */
+  createDollyTrack(inside: EntityId | null = null): void {
+    const parentId = this.home(inside);
+    const id = this.newId();
+    const transform = parentId ? IDENTITY : { ...IDENTITY, position: this.view?.focusPoint() ?? IDENTITY.position };
+    const components = {
+      [DOLLY_TRACK_COMPONENT]: { ...createDefaults(DOLLY_TRACK_SCHEMA), waypoints: writeWaypoints(DEFAULT_WAYPOINTS) },
+    };
+    this.apply('Create dolly track', (scene) => scenes.setTransforms(
+      scenes.addEntity(scene, scenes.createEntity({ id, kind: 'group', name: 'Dolly Track', parentId, components })),
       new Map([[id, transform]]),
     ), { selection: [id] });
   }

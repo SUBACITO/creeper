@@ -1,4 +1,4 @@
-import { CANVAS, LIGHT, Lighting, MATERIAL, Overlay, Painter, SHAPE, UI, createShape, updateShape, type LoadTexture, type Painting } from 'creeper';
+import { CAMERA, CANVAS, DOLLY_TRACK, LIGHT, Lighting, MATERIAL, Overlay, Painter, SHAPE, UI, createShape, updateShape, type LoadTexture, type Painting } from 'creeper';
 import { Box3, Group, InstancedMesh, MathUtils, Matrix4, Mesh, type Object3D } from 'three';
 import type { Json } from '../../domain/json';
 import { expandPrefabs, instanceIdOf, type Prefabs } from '../../domain/prefab';
@@ -111,6 +111,10 @@ export class SceneMirror {
       if (CANVAS in components) canvases.push({ object, data: components[CANVAS]! });
       if (UI in components) interfaces.push({ object, data: components[UI]! });
       if (MATERIAL in components) paintings.push({ object, data: components[MATERIAL]!, fromFile: kind !== 'group' });
+      if (CAMERA in components) object.userData.camera = components[CAMERA];
+      else delete object.userData.camera;
+      if (DOLLY_TRACK in components) object.userData.dollyTrack = components[DOLLY_TRACK];
+      else delete object.userData.dollyTrack;
       for (const child of childrenOf(this.scene!, id)) visit(child);
     };
     if (this.scene) for (const entity of childrenOf(this.scene, null)) visit(entity);

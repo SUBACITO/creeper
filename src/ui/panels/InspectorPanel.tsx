@@ -9,6 +9,7 @@ import { openPanel } from '../openPanel';
 import { useEditorState, useServices } from '../services';
 import { isJsonObject } from '../../domain/json';
 import { ANIMATOR_COMPONENT } from '../../domain/animator';
+import { CINEMA_COMPONENT, DOLLY_TRACK_COMPONENT, readWaypoints, writeWaypoints } from '../../domain/cinema';
 import { componentsOf } from '../../domain/prefab';
 import { hasSize } from '../../domain/schema';
 import { pathOf, type Entity, type EntityPatch } from '../../domain/scene';
@@ -178,6 +179,13 @@ function Components({ entities }: { entities: readonly Entity[] }) {
           >
             {script?.error && <p className="component-error">{script.error}</p>}
             {type === ANIMATOR_COMPONENT && <button type="button" className="button wide" onClick={() => openPanel('animator')}>Edit states</button>}
+            {type === CINEMA_COMPONENT && <button type="button" className="button wide" onClick={() => openPanel('cinema')}>Open Cinema Studio</button>}
+            {type === DOLLY_TRACK_COMPONENT && (
+              <DollyWaypointsEditor
+                data={data}
+                onChange={(waypoints, gesture) => editor.setComponentField(DOLLY_TRACK_COMPONENT, 'waypoints', writeWaypoints(waypoints), gesture)}
+              />
+            )}
             {schema
               ? <SchemaFields schema={schema} data={data} skip={toggle ? 'enabled' : undefined} onChange={(key, value, gesture) => editor.setComponentField(type, key, value, gesture)} />
               : <pre className="raw">{JSON.stringify(data, null, 2)}</pre>}
@@ -186,5 +194,42 @@ function Components({ entities }: { entities: readonly Entity[] }) {
       })}
       <AddComponent available={available} taken={[...Object.keys(project.components), ...scripts.map((script) => script.name)]} />
     </>
+  );
+}
+
+function DollyWaypointsEditor({ data, onChange }: { data: unknown; onChange: (waypoints: [number, number, number][], gesture?: string) => void }) {
+  const waypoints = readWaypoints(data as never);
+  const update = (idx: number, axis: 0 | 1 | 2, val: number, gesture?: string) => {
+    const next = waypoints.map((pt, i) => (i === idx ? pt.map((n, a) => (a === axis ? val : n)) as [number, number, number] : [...pt] as [number, number, number]));
+    onChange(next, gesture);
+  };
+  const addPoint = () => {
+    const last = waypoints.at(-1) ?? [0, 1.5, 0];
+    onChange([...waypoints.map((p) => [...p] as [number, number, number]), [last[0] + 2, last[1], last[2]]]);
+  };
+  const removePoint = (idx: number) => {
+    if (waypoints.length <= 2) return;
+    onChange(waypoints.filter((_, i) => i !== idx).map((p) => [...p] as [number, number, number]));
+  };
+  return (
+    <div className="dolly-waypoints">
+      <div className="dolly-waypoints-head">
+        <span>Waypoints ({waypoints.length})</span>
+        <button type="button" className="button small" onClick={addPoint}>+ Point</button>
+      </div>
+      {waypoints.map((pt, idx) => (
+        <div key={idx} className="dolly-waypoint-row">
+          <Vec3Field
+            label={`P${idx + 1}`}
+            step={0.25}
+            value={[pt[0], pt[1], pt[2]]}
+            onChange={(axis, val, gesture) => update(idx, axis, val, gesture)}
+          />
+          {waypoints.length > 2 && (
+            <button type="button" className="icon-button small" title="Remove waypoint" onClick={() => removePoint(idx)}><X size={12} /></button>
+          )}
+        </div>
+      ))}
+    </div>
   );
 }

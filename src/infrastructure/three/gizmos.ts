@@ -2,6 +2,7 @@ import {
   BoxGeometry, BufferGeometry, CapsuleGeometry, ConeGeometry, EdgesGeometry, Group, Float32BufferAttribute, LineBasicMaterial,
   LineSegments, MathUtils, Mesh, MeshBasicMaterial, SphereGeometry, CircleGeometry, type Object3D,
 } from 'three';
+import { readWaypoints, sampleCatmullRom, lensToFov } from '../../domain/cinema';
 import { isJsonObject, type Json } from '../../domain/json';
 import type { ComponentSchema } from '../../domain/schema';
 import { readField } from '../../domain/schema';
@@ -11,6 +12,9 @@ const capsule: BufferGeometry = new EdgesGeometry(new CapsuleGeometry(0.4, 1, 2,
 const ball: BufferGeometry = new EdgesGeometry(new SphereGeometry(1, 12, 8), 1);
 const arrow = new ConeGeometry(0.18, 0.5, 8).rotateX(-Math.PI / 2).translate(0, 0.9, -0.75);
 const lineMaterial = new LineBasicMaterial({ color: 0x26a0ff, depthTest: false, transparent: true });
+const dollyMaterial = new LineBasicMaterial({ color: 0xffa31a, depthTest: false, transparent: true });
+const dollyNodeMaterial = new MeshBasicMaterial({ color: 0xffa31a });
+const dollyNodeGeo = new SphereGeometry(0.11, 10, 8);
 const markerMaterial = new MeshBasicMaterial({ color: 0x26a0ff });
 
 const cameraBody = new BoxGeometry(0.3, 0.3, 0.45).translate(0, 0, 0.225);
@@ -86,7 +90,26 @@ export function createGizmo(schema: ComponentSchema, data: Json): Object3D | nul
   } else if (schema.gizmo === 'light') {
     gizmo.add(...lightGizmo(schema, data));
   } else if (schema.gizmo === 'camera') {
-    gizmo.add(new LineSegments(viewEdges(readField(schema, data, 'fov') as number), lineMaterial), new Mesh(cameraBody, markerMaterial));
+    const fov = lensToFov(String(readField(schema, data, 'lens')), readField(schema, data, 'fov') as number);
+    gizmo.add(new LineSegments(viewEdges(fov), lineMaterial), new Mesh(cameraBody, markerMaterial));
+  } else if (schema.gizmo === 'dolly') {
+    const waypoints = readWaypoints(data);
+    const closed = readField(schema, data, 'closed') === true;
+    const samples = 48;
+    const pts: number[] = [];
+    for (let i = 0; i < samples; i++) {
+      const a = sampleCatmullRom(waypoints, i / samples, closed);
+      const b = sampleCatmullRom(waypoints, (i + 1) / samples, closed);
+      pts.push(a[0], a[1], a[2], b[0], b[1], b[2]);
+    }
+    const curve = new LineSegments(new BufferGeometry().setAttribute('position', new Float32BufferAttribute(pts, 3)), dollyMaterial);
+    curve.renderOrder = 10;
+    gizmo.add(curve);
+    for (const [wx, wy, wz] of waypoints) {
+      const marker = new Mesh(dollyNodeGeo, dollyNodeMaterial);
+      marker.position.set(wx, wy, wz);
+      gizmo.add(marker);
+    }
   } else {
     const body = new LineSegments(capsule, lineMaterial);
     body.position.y = 0.9;

@@ -1,7 +1,8 @@
 import { Group, HemisphereLight, MathUtils, PerspectiveCamera, TextureLoader, type Light, type Object3D, type Quaternion, Vector3 } from 'three';
 import { ANIMATOR, Animator, animatedPart } from './animator';
 import { AUDIO_SOURCE, Sounds, type LoadSound, type PlayOptions, type Sound } from './audio';
-import { CAMERA, aimCamera } from './camera';
+import { CAMERA, DOLLY_TRACK, aimCamera } from './camera';
+import { CINEMA, CinemaPlayer, type CinemaHost } from './cinema';
 import { Input } from './input';
 import { LIGHT, Lighting, applyAmbient, enableShadows } from './lights';
 import { Net, type NetSpawn, type NetTransport } from './net';
@@ -133,6 +134,7 @@ export class Game {
   /** How fast time goes for scripts, physics and animations. 0 is a pause: `update` still runs, with a `dt` of 0. */
   timeScale = 1;
   private readonly animators = new Map<Object3D, Animator>();
+  private readonly cinemas = new Map<Object3D, CinemaPlayer>();
   /** The room and the players, when playing together. */
   readonly net: Net;
   readonly title: string;
@@ -216,6 +218,11 @@ export class Game {
   /** The states of an object with an Animator, or null. */
   animator(object: Object3D): Animator | null {
     return this.animators.get(object) ?? null;
+  }
+
+  /** The Cinema sequence player of an object with a Cinema component, or null. */
+  cinema(object: Object3D): CinemaPlayer | null {
+    return this.cinemas.get(object) ?? null;
   }
 
   async loadModel(url: string): Promise<Object3D> {
@@ -338,6 +345,9 @@ export class Game {
       this.animators.delete(target);
       animator.dispose();
     }
+    for (const target of [...this.cinemas.keys()]) {
+      if (below.has(target)) this.cinemas.delete(target);
+    }
     if ([...this.interfaces, ...this.canvases].some((item) => below.has(item.object))) {
       this.interfaces = this.interfaces.filter((item) => !below.has(item.object));
       this.canvases = this.canvases.filter((item) => !below.has(item.object));
@@ -383,8 +393,33 @@ export class Game {
     for (const animator of this.animators.values()) animator.update(dt);
     this.net.sendState(elapsed);
     this.input.endFrame();
+    // Cinema sequences run with unscaled elapsed time so timeScale ramps remain smooth
+    let cinemaDroveCamera = false;
+    if (this.cinemas.size) {
+      const host: CinemaHost = {
+        camera: this.camera,
+        find: (p) => this.find(p),
+        playAnimator: (obj, state, fade) => {
+          const anim = this.animators.get(obj);
+          if (anim) {
+            try { anim.play(state, fade); } catch (error) { this.report(`Cinema animator: ${messageOf(error)}`, error); }
+          }
+        },
+        playSound: (url, volume) => this.sounds.play(url, { volume }),
+        setTimeScale: (value) => { this.timeScale = value; },
+      };
+      for (const player of this.cinemas.values()) {
+        if (player.update(elapsed, host)) cinemaDroveCamera = true;
+      }
+    }
     // After the scripts, so the view does not lag a frame behind what it follows
-    if (this.cameraObject) aimCamera(this.camera, this.cameraObject, this.cameraObject.userData.camera);
+    if (!cinemaDroveCamera && this.cameraObject) {
+      aimCamera(this.camera, this.cameraObject, this.cameraObject.userData.camera, {
+        find: (p) => this.find(p),
+        dt: elapsed,
+        time: this.time,
+      });
+    }
     this.lighting.update(this.camera);
     this.overlay.update(this.camera);
   }
@@ -415,6 +450,7 @@ export class Game {
     this.sounds.clear();
     for (const animator of this.animators.values()) animator.dispose();
     this.animators.clear();
+    this.cinemas.clear();
     this.lights = [];
     this.lighting.dispose();
     this.everywhere = null;
@@ -546,10 +582,16 @@ export class Game {
     this.net.register(present, instance);
     // The camera in the player of someone else is theirs
     const foreign = instance?.spawn != null && instance.spawn.owner !== this.net.id;
+    for (const { object, data } of having(DOLLY_TRACK)) {
+      object.userData.dollyTrack = data;
+    }
     for (const { object, data, entry } of having(CAMERA)) {
       object.userData.camera = data;
       if (foreign) continue;
       if ((data as { enabled?: unknown } | null)?.enabled !== false && entry.visible !== false) this.cameraObject ??= object;
+    }
+    for (const { object, data } of having(CINEMA)) {
+      this.cinemas.set(object, new CinemaPlayer(data));
     }
     const interfaces = having(UI);
     const canvases = having(CANVAS);
