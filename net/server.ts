@@ -33,10 +33,11 @@ export async function startNetServer(port: number, hostname: string | undefined,
     greet: false,
     gracefullyShutdown: false,
   });
+  // Quick play joins a room that began in the same scene. It stays that scene when a server script takes the room to another
   server.define(ROOM, class extends CreeperRoom {
     protected override loadGame = loadGame;
     protected override developing = developing;
-  }).filterBy(['game']);
+  }).filterBy(['game', 'scene']);
   server.router = createRouter({
     account: createEndpoint('/creeper/account', { method: 'POST' }, async (context) => {
       const { game: name, how, name: player, password, token } = (context.body ?? {}) as Record<string, unknown>;
@@ -55,8 +56,9 @@ export async function startNetServer(port: number, hostname: string | undefined,
     rooms: createEndpoint('/creeper/rooms', { method: 'GET' }, async (context) => {
       const game = String((context.query as Record<string, unknown> | undefined)?.game ?? '');
       const rooms = await matchMaker.query({ name: ROOM, private: false, locked: false });
-      return rooms.filter((room) => (room.metadata as { game?: unknown } | undefined)?.game === game)
-        .map((room) => ({ code: room.roomId, players: room.clients, maxPlayers: room.maxClients }));
+      return rooms.map((room) => ({ room, about: (room.metadata ?? {}) as { game?: unknown; scene?: unknown } }))
+        .filter(({ about }) => about.game === game)
+        .map(({ room, about }) => ({ code: room.roomId, scene: String(about.scene ?? ''), players: room.clients, maxPlayers: room.maxClients }));
     }),
   });
   await server.listen(port, hostname);

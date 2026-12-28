@@ -109,6 +109,10 @@ export function styleOf(v: UiValues, placement: Placement, href: string | null =
   };
 }
 
+/** Address of a picture. One that a script drew carries itself and is no file of the project. */
+export const pictureHref = (image: string, hrefOf?: (url: string) => string | null): string | null =>
+  !image ? null : /^(data|blob):/.test(image) || !hrefOf ? image : hrefOf(image);
+
 /** The part of the UI that belongs to one object. */
 export class UiElement {
   /** @internal */
@@ -235,7 +239,7 @@ export class UiElement {
   draw(): void {
     const { node, fill, label, values } = this;
     if (!node || !fill || !label) return;
-    const href = values.image ? (this.options.hrefOf ?? ((url: string) => url))(values.image) : null;
+    const href = pictureHref(values.image, this.options.hrefOf);
     for (const [name, value] of Object.entries(styleOf(values, this.placement, href))) node.style.setProperty(name, value);
     if (this.options.editing) node.style.setProperty('pointer-events', values.anchor === 'Stretch' && this.placement === 'free' ? 'none' : 'auto');
     node.style.opacity = this.off ? '0.5' : '1';

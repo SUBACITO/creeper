@@ -88,7 +88,7 @@ export interface NetJoin {
   readonly url: string;
   /** Players of different games never meet. */
   readonly game: string;
-  /** `quick` joins any open room or makes one, `code` joins the room with that id. */
+  /** `quick` joins an open room that began in the same scene or makes one, `code` joins the room with that id. */
   readonly how: 'quick' | 'create' | 'code';
   readonly code?: string;
   readonly name: string;
@@ -105,7 +105,13 @@ export interface NetJoin {
   readonly private: boolean;
 }
 
-export interface NetRoomInfo { readonly code: string; readonly players: number; readonly maxPlayers: number }
+export interface NetRoomInfo {
+  readonly code: string;
+  /** Where the first player was when the room was made. Quick play only joins rooms of the scene it is called from. */
+  readonly scene: string;
+  readonly players: number;
+  readonly maxPlayers: number;
+}
 
 export interface NetLink {
   readonly id: string;
