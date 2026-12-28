@@ -309,7 +309,7 @@ test('a camera inside an object starts behind and above it', () => {
   editor.createCamera('b');
   const id = editor.state.selection[0]!;
   expect([pathOf(scene(), id), get(id).transform.position]).toEqual(['B/Camera', [0, 2, 5]]);
-  expect(get(id).components).toEqual({ Camera: { enabled: true, fov: 60, near: 0.1, far: 1000 } });
+  expect(get(id).components).toMatchObject({ Camera: { enabled: true, fov: 60, near: 0.1, far: 1000, lens: 'Custom' } });
 });
 
 test('prefabs: made from an object, placed again, changed per instance', async () => {

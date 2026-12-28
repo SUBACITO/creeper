@@ -1,4 +1,5 @@
 import type { Asset, BuiltGame, FolderListing, Project, ProjectEntry, ProjectList } from '../domain/project';
+import type { CinemaSequence } from '../domain/cinema';
 import type { Prefabs } from '../domain/prefab';
 import type { ComponentSchema } from '../domain/schema';
 import type { EntityId, SceneDocument } from '../domain/scene';
@@ -128,9 +129,54 @@ export interface ViewportStats {
   readonly screenBytes: number;
 }
 
+export interface VideoRenderOptions {
+  readonly width: number;
+  readonly height: number;
+  readonly fps: number;
+  readonly format: 'webm' | 'mp4';
+  readonly bitrateMbps: number;
+  readonly hideGuides: boolean;
+}
+
+export interface RecordingState {
+  readonly status: 'idle' | 'recording' | 'rendering';
+  readonly progress: number;
+  readonly elapsed: number;
+  readonly frames: number;
+  readonly lastFile: string | null;
+  readonly error: string | null;
+}
+
+export interface ReplaySummary {
+  readonly id: string;
+  readonly name: string;
+  readonly createdAt: number;
+  readonly duration: number;
+  readonly frameCount: number;
+  readonly sampleRate: number;
+  readonly objectPaths: readonly string[];
+}
+
+export type ReplayCameraMode = 'original' | 'free' | 'follow';
+
+export interface CinemaViewportState {
+  readonly previewActive: boolean;
+  readonly lookThrough: boolean;
+  readonly letterbox: string;
+  readonly guides: boolean;
+  readonly recording: RecordingState;
+  readonly replayAutoRecord: boolean;
+  readonly replayRecording: boolean;
+  readonly replays: readonly ReplaySummary[];
+  readonly activeReplayId: string | null;
+  readonly replayCameraMode: ReplayCameraMode;
+  readonly replayFollowPath: string;
+}
+
 /** What the UI needs to show the 3D view in a panel. */
 export interface Viewport extends SceneView {
   readonly stats: ReadableStore<ViewportStats>;
+  readonly cinema: ReadableStore<CinemaViewportState>;
   mount(container: HTMLElement): () => void;
   /** Scene position under a screen point. */
   /** What is drawn at a point of the page, or null. */
@@ -143,6 +189,22 @@ export interface Viewport extends SceneView {
   /** Show the UI of the scene over it while editing. */
   setUiVisible(visible: boolean): void;
   setGridVisible(visible: boolean): void;
+  /** Preview a Cinema sequence at `time` directly in the Editor viewport. */
+  previewCinema(sequence: CinemaSequence, time: number, options?: { lookThrough?: boolean; letterbox?: string; guides?: boolean }): void;
+  stopCinemaPreview(): void;
+  setViewportFraming(letterbox: string, guides: boolean): void;
+  /** Video recording & offline movie render. */
+  startRealtimeRecording(options: VideoRenderOptions): void;
+  stopRecording(cancel?: boolean): Promise<void>;
+  renderCinemaVideo(sequence: CinemaSequence, options: VideoRenderOptions): Promise<void>;
+  renderReplayVideo(replayId: string, options: VideoRenderOptions, directorCuts?: CinemaSequence | null): Promise<void>;
+  /** Rockstar-style gameplay Replay & Director Mode. */
+  setReplayAutoRecord(enabled: boolean): void;
+  enterReplay(replayId: string): void;
+  scrubReplay(time: number, directorCuts?: CinemaSequence | null): void;
+  setReplayCamera(mode: ReplayCameraMode, followPath?: string): void;
+  exitReplay(): void;
+  deleteReplay(replayId: string): void;
 }
 
 export interface ModelThumbnails {
