@@ -9,7 +9,7 @@ import { AUDIO_COMPONENT, AUDIO_SCHEMA } from '../domain/audio';
 import { CANVAS_COMPONENT, CANVAS_SCHEMA, UI_COMPONENT, createUi, isScreenCanvas, isUi, type UiKind } from '../domain/ui';
 import { BUILT_IN, CAMERA_COMPONENT, CAMERA_SCHEMA, FOLLOW_VIEW } from '../domain/builtIn';
 import { CINEMA_COMPONENT, CINEMA_SCHEMA, DEFAULT_WAYPOINTS, DOLLY_TRACK_COMPONENT, DOLLY_TRACK_SCHEMA, writeWaypoints } from '../domain/cinema';
-import { BUILT_IN_SETTINGS, LIGHTS, LIGHT_COMPONENT, LIGHT_SCHEMA, MATERIAL_COMPONENT, MATERIAL_SCHEMA, type LightKind } from '../domain/looks';
+import { BUILT_IN_SETTINGS, LIGHTS, LIGHT_COMPONENT, LIGHT_SCHEMA, MATERIAL_COMPONENT, MATERIAL_SCHEMA, PROBE_COMPONENT, PROBE_SCHEMA, type LightKind } from '../domain/looks';
 import { PHYSICS, SHAPE_COLLIDERS } from '../domain/physics';
 import { SHAPES, SHAPE_COMPONENT, SHAPE_SCHEMA, type ShapeName } from '../domain/shapes';
 import { createDefaults, hasSize, type ComponentSchema } from '../domain/schema';
@@ -376,6 +376,19 @@ export class Editor {
     this.apply(`Create ${kind} light`, (scene) => scenes.setTransforms(
       scenes.addEntity(scene, scenes.createEntity({ id, kind: 'group', name: `${kind} Light`, parentId, components })),
       new Map([[id, { ...IDENTITY, position, rotation }]]),
+    ), { selection: [id] });
+  }
+
+  /** Create a reflection probe whose box stands on the point the camera looks at. */
+  createReflectionProbe(inside: EntityId | null = null): void {
+    const parentId = this.home(inside);
+    const id = this.newId();
+    const [x, y, z] = this.view?.focusPoint() ?? IDENTITY.position;
+    const components = { [PROBE_COMPONENT]: createDefaults(PROBE_SCHEMA) };
+    const height = (PROBE_SCHEMA.fields.size!.default as Vec3)[1];
+    this.apply('Create reflection probe', (scene) => scenes.setTransforms(
+      scenes.addEntity(scene, scenes.createEntity({ id, kind: 'group', name: 'Reflection Probe', parentId, components })),
+      new Map([[id, { ...IDENTITY, position: parentId ? IDENTITY.position : [x, y + height / 2, z] }]]),
     ), { selection: [id] });
   }
 

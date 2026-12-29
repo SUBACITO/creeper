@@ -6,6 +6,7 @@ import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { MeshBVH, acceleratedRaycast } from 'three-mesh-bvh';
+import { repairWinding } from './winding';
 
 const BVH_MIN_TRIANGLES = 400;
 
@@ -53,7 +54,9 @@ export class ModelLoader {
     scene.animations = animations;
     enableShadows(scene);
     scene.traverse((node) => {
-      if (!(node instanceof Mesh) || 'isSkinnedMesh' in node) return;
+      if (!(node instanceof Mesh)) return;
+      repairWinding(node);
+      if ('isSkinnedMesh' in node) return;
       const { geometry } = node;
       const count = (geometry.index ?? geometry.attributes.position)?.count ?? 0;
       // `indirect` leaves the index buffer as it is

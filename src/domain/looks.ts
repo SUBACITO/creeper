@@ -3,6 +3,7 @@ import type { Transform } from './transform';
 
 export const LIGHT_COMPONENT = 'Light';
 export const MATERIAL_COMPONENT = 'Material';
+export const PROBE_COMPONENT = 'ReflectionProbe';
 
 /** Where a new light goes: this much above the point the author looks at, turned this way. */
 export const LIGHTS = {
@@ -27,6 +28,25 @@ export const LIGHT_SCHEMA: ComponentSchema = {
     softness: { type: 'number', label: 'Soft edge', default: 0.3, min: 0, max: 1, step: 0.05, when: { kind: ['Spot'] } },
     castShadows: { type: 'boolean', label: 'Shadows', default: false },
     shadowDistance: { type: 'number', label: 'Shadow distance', default: 50, min: 1, step: 5, when: { kind: ['Directional'] } },
+  },
+};
+
+/** Takes a picture of its surroundings, which shiny things in its box reflect. */
+export const PROBE_SCHEMA: ComponentSchema = {
+  label: 'Reflection Probe',
+  gizmo: 'probe',
+  fields: {
+    enabled: { type: 'boolean', label: 'Enabled', default: true },
+    refresh: { type: 'select', label: 'Refresh', default: 'On start', options: ['On start', 'Every frame'] },
+    center: { type: 'vec3', label: 'Box offset', default: [0, 0, 0], step: 0.1 },
+    size: { type: 'vec3', label: 'Box size', default: [10, 5, 10], min: 0.01, step: 0.1 },
+    boxProjection: { type: 'boolean', label: 'Box projection', default: true },
+    intensity: { type: 'number', label: 'Intensity', default: 1, min: 0, step: 0.1 },
+    importance: { type: 'number', label: 'Importance', default: 1, min: 0, step: 1 },
+    resolution: { type: 'select', label: 'Resolution', default: '256', options: ['256', '512', '1024'] },
+    near: { type: 'number', label: 'Near', default: 0.1, min: 0.001, step: 0.1 },
+    far: { type: 'number', label: 'Far', default: 1000, min: 0.1, step: 10 },
+    hiddenLayer: { type: 'text', label: 'Leave out layer', default: '' },
   },
 };
 

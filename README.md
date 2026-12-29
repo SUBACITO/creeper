@@ -88,6 +88,23 @@ component, which has the color, texture, normal map, tiling, roughness, metalnes
 picture repeats. On a model a Material replaces all of its own; double-click a part of the model first to change only that part.
 A new project has three pictures to start with in `models/textures`.
 
+## Reflections
+
+**Object → Reflection Probe** works like Unity's: it takes a picture all around itself, and everything that touches its box reflects it.
+Polished, metallic and glass surfaces show it best: lower *Roughness*, raise *Metalness*. Light that shines on things stays that of the scene.
+
+- Make the box as big as the room. *Box projection* then puts the reflections where the walls are; switch it off outdoors.
+- What moves, or stands where the picture is taken, should not be in it: give a car the layer `Car` and write `Car` in *Leave out layer*.
+  Layers are listed under `layers` in `creeper.json`.
+- *On start* takes the picture once, and the editor again after each change. *Every frame* keeps taking it,
+  one side for each frame and then the blur, so reflections lag a few frames. The blur is the most work: keep the *Resolution* at 256.
+- Where boxes overlap, the highest *Importance* wins, then the box the object is in the most. Probes do not blend into each other.
+- Metal is black inside a reflection, as in Unity with one bounce. A floor does not show the car that is left out.
+- Glass of a model may use *transmission*, for which three.js draws the whole scene once more. A Material with a low *Opacity* on that part
+  looks much the same, and is a lot faster.
+
+In a script, `this.game.reflectionProbe(object)!.render()` takes the picture again, for example when a light goes out.
+
 ## Cameras
 
 **Object → Camera** makes a camera that sees what you see. Right-click an object in the Hierarchy and choose
@@ -446,7 +463,7 @@ const game = await createGame(await (await fetch('/scenes/main.scene.json')).jso
 game.input.listen(renderer.domElement);
 scene.add(game.root); // the game adds the sky, and lights when game.lit is false
 const post = new PostProcessor(renderer);
-// every frame: game.update(dt); post.render(scene, camera, game.postProcessing());
+// every frame: game.update(dt); game.reflections.update(renderer, scene, camera); post.render(scene, camera, game.postProcessing());
 ```
 
 Set `renderer.shadowMap.enabled = true` for shadows. Pictures load from the URL in the scene file; pass `loadTexture` to change that, and `loadSound` for sounds.

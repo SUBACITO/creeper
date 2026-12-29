@@ -5,7 +5,7 @@ import {
 import {
   AudioLoader, Box3, Box3Helper, Color, DirectionalLight, GridHelper, Group, HemisphereLight, Light, Matrix4, Object3D, Plane,
   Mesh, PerspectiveCamera, Quaternion, Raycaster, Scene, Timer, Vector2, Vector3, WebGLRenderer,
-  type Intersection, type LineBasicMaterial, type Material,
+  type Camera, type Intersection, type LineBasicMaterial, type Material,
 } from 'three';
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
 import { ViewHelper } from 'three/examples/jsm/helpers/ViewHelper.js';
@@ -40,6 +40,8 @@ const CLICK_DISTANCE = 4;
 const UNPICKABLE_LAYER = 'IgnoreRaycast';
 const GROUND = new Plane(new Vector3(0, 1, 0), 0);
 const MAX_OUTLINES = 60;
+/** Milliseconds without a change before reflections are taken again. */
+const REFLECTION_DELAY = 150;
 /** The picture of the selected camera, in CSS pixels and as a part of the panel. */
 const PREVIEW = { margin: 10, border: 2, part: 0.28 };
 
@@ -100,6 +102,7 @@ export class ThreeViewport implements Viewport {
   private last: EditorState | null = null;
   private frameScene: string | null = null;
   private frameRequested = false;
+  private reflectionTimer: ReturnType<typeof setTimeout> | undefined;
   private mounted = false;
   private gridShown = true;
   private uiShown = true;
@@ -239,14 +242,8 @@ export class ThreeViewport implements Viewport {
     info.reset();
     this.renderer.autoClear = true;
     const lookThrough = !this.game && this.cinema.getState().lookThrough;
-    const hidden: Object3D[] = [];
+    const hidden = lookThrough ? this.hideHelpers() : [];
     if (lookThrough) {
-      for (const node of [this.grid, this.outlines, this.gizmo.getHelper()]) {
-        if (node.visible) { node.visible = false; hidden.push(node); }
-      }
-      this.mirror.root.traverseVisible((node) => {
-        if (isHelper(node)) { node.visible = false; hidden.push(node); }
-      });
       const size = this.renderer.getSize(new Vector2());
       if (size.x > 0 && size.y > 0) {
         const aspect = size.x / size.y;
@@ -259,6 +256,7 @@ export class ThreeViewport implements Viewport {
     const activeCamera = lookThrough ? this.cinemaCamera : this.rig.camera;
     // The game does this for its own lights
     if (!this.game) this.mirror.lighting.update(activeCamera);
+    this.drawReflections(activeCamera);
     this.post.render(this.world, activeCamera, this.game?.postProcessing() ?? null);
     if (!this.game) this.mirror.overlay.update(activeCamera);
     for (const node of hidden) node.visible = true;
@@ -280,6 +278,22 @@ export class ThreeViewport implements Viewport {
     if ((Object.keys(next) as (keyof typeof next)[]).some((key) => next[key] !== current[key])) this.stats.set(next);
   }
 
+  private drawReflections(camera: Camera): void {
+    const reflections = (this.game ?? this.mirror).reflections;
+    const shown = reflections.due ? this.hideHelpers() : [];
+    reflections.update(this.renderer, this.world, camera);
+    for (const node of shown) node.visible = true;
+  }
+
+  /** What is drawn for the author only. Returns what was visible. */
+  private hideHelpers(): Object3D[] {
+    const shown: Object3D[] = [this.grid, this.outlines, this.gizmo.getHelper()].filter((o) => o.visible);
+    // Lights are helpers too, as nothing of them can be clicked, but pictures need them
+    this.mirror.root.traverseVisible((node) => { if (isHelper(node) && !(node instanceof Light)) shown.push(node); });
+    for (const node of shown) node.visible = false;
+    return shown;
+  }
+
   /** What the selected camera sees, in a corner. */
   private drawPreview(): void {
     const { scene, selection } = this.editor.state;
@@ -289,10 +303,7 @@ export class ThreeViewport implements Viewport {
     const data = components?.[CAMERA];
     const object = data !== undefined && !this.game ? this.mirror.objectOf(id!) : null;
     if (!object) return;
-    const hidden: Object3D[] = [this.grid, this.outlines, this.gizmo.getHelper()].filter((o) => o.visible);
-    // Lights are helpers too, as nothing of them can be clicked, but the picture needs them
-    this.mirror.root.traverseVisible((node) => { if (isHelper(node) && !(node instanceof Light)) hidden.push(node); });
-    for (const node of hidden) node.visible = false;
+    const hidden = this.hideHelpers();
 
     const { renderer, preview } = this;
     const size = renderer.getSize(new Vector2());
@@ -450,6 +461,12 @@ export class ThreeViewport implements Viewport {
   }
 
   private onMirrorChange(): void {
+    // While a number is dragged there is a change for every step
+    clearTimeout(this.reflectionTimer);
+    this.reflectionTimer = setTimeout(() => {
+      this.mirror.reflections.refresh();
+      this.invalidate();
+    }, REFLECTION_DELAY);
     if (this.mirror.loading !== this.stats.getState().loadingModels) this.stats.set({ loadingModels: this.mirror.loading });
     if (this.frameScene && this.mirror.loading === 0 && !this.game) this.frameStart();
     if (!this.drag && this.last) this.updateSelection();

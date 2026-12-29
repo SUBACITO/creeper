@@ -1,8 +1,8 @@
-import { AppWindow, Network, Box, Component, Cuboid, Film, Folder, Lightbulb, Package, PanelsTopLeft, Spline, Video, Volume2, type LucideIcon } from 'lucide-react';
+import { AppWindow, Network, Box, Component, Cuboid, Globe, Film, Folder, Lightbulb, Package, PanelsTopLeft, Spline, Video, Volume2, type LucideIcon } from 'lucide-react';
 import { AUDIO_COMPONENT } from '../domain/audio';
 import { CAMERA_COMPONENT } from '../domain/builtIn';
 import { CINEMA_COMPONENT, DOLLY_TRACK_COMPONENT } from '../domain/cinema';
-import { LIGHT_COMPONENT } from '../domain/looks';
+import { LIGHT_COMPONENT, PROBE_COMPONENT } from '../domain/looks';
 import { NETWORK_MANAGER_COMPONENT } from '../domain/net';
 import { CANVAS_COMPONENT, UI_COMPONENT } from '../domain/ui';
 import type { Entity } from '../domain/scene';
@@ -21,6 +21,7 @@ export function entityLook({ kind, prefab, components }: Entity): { readonly ico
   if (kind === 'group' && CINEMA_COMPONENT in components) return { icon: Film, label: 'Cinema' };
   if (kind === 'group' && DOLLY_TRACK_COMPONENT in components) return { icon: Spline, label: 'Dolly Track' };
   if (kind === 'group' && LIGHT_COMPONENT in components) return { icon: Lightbulb, label: 'Light' };
+  if (kind === 'group' && PROBE_COMPONENT in components) return { icon: Globe, label: 'Reflection Probe' };
   if (kind === 'group' && SHAPE_COMPONENT in components) return { icon: Cuboid, label: 'Shape' };
   if (kind === 'group' && NETWORK_MANAGER_COMPONENT in components) return { icon: Network, label: 'Network' };
   if (kind === 'group' && CANVAS_COMPONENT in components) return { icon: AppWindow, label: 'Canvas' };

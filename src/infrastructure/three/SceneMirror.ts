@@ -1,4 +1,4 @@
-import { CAMERA, CANVAS, DOLLY_TRACK, LIGHT, Lighting, MATERIAL, Overlay, Painter, SHAPE, UI, createShape, updateShape, type LoadTexture, type Painting } from 'creeper';
+import { CAMERA, CANVAS, DOLLY_TRACK, LIGHT, Lighting, MATERIAL, Overlay, Painter, REFLECTION_PROBE, Reflections, SHAPE, UI, createShape, updateShape, type LoadTexture, type Painting } from 'creeper';
 import { Box3, Group, InstancedMesh, MathUtils, Matrix4, Mesh, type Object3D } from 'three';
 import type { Json } from '../../domain/json';
 import { expandPrefabs, instanceIdOf, type Prefabs } from '../../domain/prefab';
@@ -65,6 +65,7 @@ export class SceneMirror {
   private prefabs: Prefabs | null = null;
   private readonly nodes = new Map<EntityId, MirrorNode>();
   readonly lighting = new Lighting();
+  readonly reflections = new Reflections(this.lighting);
   readonly overlay: Overlay;
   private readonly painter: Painter;
   private selected: ReadonlySet<EntityId> = new Set();
@@ -101,6 +102,7 @@ export class SceneMirror {
   /** Lights and materials reach over several objects, so they come after all of them. */
   private dress(): void {
     const lights: { object: Object3D; data: Json }[] = [];
+    const probes: { object: Object3D; data: Json }[] = [];
     const paintings: Painting[] = [];
     const interfaces: { object: Object3D; data: Json }[] = [];
     const canvases: { object: Object3D; data: Json }[] = [];
@@ -108,6 +110,7 @@ export class SceneMirror {
       const object = this.nodes.get(id)?.object;
       if (!object) return;
       if (LIGHT in components) lights.push({ object, data: components[LIGHT]! });
+      if (REFLECTION_PROBE in components) probes.push({ object, data: components[REFLECTION_PROBE]! });
       if (CANVAS in components) canvases.push({ object, data: components[CANVAS]! });
       if (UI in components) interfaces.push({ object, data: components[UI]! });
       if (MATERIAL in components) paintings.push({ object, data: components[MATERIAL]!, fromFile: kind !== 'group' });
@@ -119,6 +122,7 @@ export class SceneMirror {
     };
     if (this.scene) for (const entity of childrenOf(this.scene, null)) visit(entity);
     this.lighting.sync(lights);
+    this.reflections.sync(probes);
     this.overlay.sync(interfaces, canvases);
     void this.painter.sync(paintings, (node) => {
       const owner = this.nodes.get(node.userData.entityId as EntityId);
@@ -158,7 +162,7 @@ export class SceneMirror {
       const schema = this.project?.components[type];
       if (!object || !schema) continue;
       if (hasSize(schema)) object.visible = shown;
-      if (schema.gizmo === 'light') object.traverse((part) => { if (part.userData.selectedOnly) part.visible = selected; });
+      if (schema.gizmo === 'light' || schema.gizmo === 'probe') object.traverse((part) => { if (part.userData.selectedOnly) part.visible = selected; });
     }
   }
 
@@ -209,6 +213,7 @@ export class SceneMirror {
       node.object.name = entity.name;
     }
     node.object.userData.entityId = entity.id;
+    node.object.userData.layer = entity.layer;
     if (changed) {
       writeTransform(node.object, entity.transform);
       node.object.visible = entity.visible;
@@ -306,6 +311,7 @@ export class SceneMirror {
       writeTransform(node.object, node.rest.transform);
       node.object.visible = node.rest.visible;
       delete node.object.userData.entityId;
+      delete node.object.userData.layer;
     } else {
       node.object.removeFromParent();
     }
