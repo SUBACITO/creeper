@@ -10,6 +10,7 @@ import { MATERIAL, Painter, type LoadTexture, type Painting } from './materials'
 import { FIXED_STEP, Physics, needsPhysics, type ContactKind } from './physics';
 import { POST_PROCESSING, readPost, type PostEffects } from './post';
 import { expandPrefabs, type Prefabs } from './prefab';
+import { REFLECTION_PROBE, Reflections, type ReflectionProbe } from './reflections';
 import { CANVAS, Overlay, UI, type UiElement } from './ui';
 import { SHAPE, createShape } from './shapes';
 import { assignFields, type Script, type ScriptClass } from './script';
@@ -125,6 +126,9 @@ export class Game {
   private engine: Physics | null = null;
   private readonly lighting = new Lighting();
   private lights: { object: Object3D; data: unknown }[] = [];
+  /** For who draws the game: call its `update` before each picture. */
+  readonly reflections = new Reflections(this.lighting);
+  private probes: { object: Object3D; data: unknown }[] = [];
   private everywhere: HemisphereLight | null = null;
   /** By the object whose content they paint. */
   private readonly painters = new Map<Object3D, Painter>();
@@ -195,6 +199,11 @@ export class Game {
   /** The three.js light of an object with a Light component, or null. */
   light(object: Object3D): Light | null {
     return this.lighting.lightOf(object);
+  }
+
+  /** The Reflection Probe of an object, or null. Its `render()` takes the picture again. */
+  reflectionProbe(object: Object3D): ReflectionProbe | null {
+    return this.reflections.of(object);
   }
 
   /** The sound of an object with an Audio Source, or null. */
@@ -371,6 +380,10 @@ export class Game {
       this.lights = this.lights.filter((light) => !below.has(light.object));
       this.lighting.sync(this.lights);
     }
+    if (this.probes.some((probe) => below.has(probe.object))) {
+      this.probes = this.probes.filter((probe) => !below.has(probe.object));
+      this.reflections.sync(this.probes);
+    }
     for (const [target, painter] of [...this.painters]) {
       if (!below.has(target)) continue;
       this.painters.delete(target);
@@ -469,6 +482,8 @@ export class Game {
     this.cinemas.clear();
     this.lights = [];
     this.lighting.dispose();
+    this.probes = [];
+    this.reflections.dispose();
     this.everywhere = null;
     for (const painter of this.painters.values()) painter.dispose();
     this.painters.clear();
@@ -589,6 +604,11 @@ export class Game {
     this.lights.push(...lights.map(({ object, data }) => ({ object, data })));
     attach();
     if (lights.length) this.lighting.sync(this.lights);
+    const probes = having(REFLECTION_PROBE);
+    if (probes.length) {
+      this.probes.push(...probes.map(({ object, data }) => ({ object, data })));
+      this.reflections.sync(this.probes);
+    }
     if (this.engine && solid.length) {
       this.root.updateMatrixWorld(true);
       this.engine.build(solid);

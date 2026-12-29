@@ -16,6 +16,7 @@ export function createMenu(editor: Editor, parentId: EntityId | null = null): Me
       items: SHAPE_NAMES.map((shape) => ({ label: shape, run: () => editor.createShape(shape, parentId) })),
     },
     { label: 'Light', disabled, items: LIGHT_KINDS.map((kind) => ({ label: `${kind} Light`, run: () => editor.createLight(kind, parentId) })) },
+    { label: 'Reflection Probe', disabled, run: () => editor.createReflectionProbe(parentId) },
     { label: 'Camera', disabled, run: () => editor.createCamera(parentId) },
     {
       label: 'Cinema',

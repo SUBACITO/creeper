@@ -9,6 +9,7 @@ export { CINEMA, CinemaPlayer, type CinemaHost } from './cinema';
 export { ReplayRecorder, applyReplayFrame, type ReplayCameraPose, type ReplayClip, type ReplayFrame, type ReplayObjectPose } from './replay';
 export { Input } from './input';
 export { LIGHT, Lighting, applyAmbient, enableShadows } from './lights';
+export { PROBE_DEFAULTS, PROBE_REFRESH, PROBE_RESOLUTIONS, REFLECTION_PROBE, Reflections, type ReflectionProbe } from './reflections';
 export { MATERIAL, Painter, type LoadTexture, type Painting } from './materials';
 export { SHAPE, createShape, shapeNames, updateShape } from './shapes';
 export { FIXED_STEP, type Body, type Character, type Physics, type RayHit } from './physics';

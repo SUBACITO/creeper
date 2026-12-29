@@ -1,6 +1,6 @@
 import {
   BoxGeometry, BufferGeometry, CapsuleGeometry, ConeGeometry, EdgesGeometry, Group, Float32BufferAttribute, LineBasicMaterial,
-  LineSegments, MathUtils, Mesh, MeshBasicMaterial, SphereGeometry, CircleGeometry, type Object3D,
+  LineSegments, MathUtils, Mesh, MeshBasicMaterial, MeshStandardMaterial, SphereGeometry, CircleGeometry, type Object3D,
 } from 'three';
 import { readWaypoints, sampleCatmullRom, lensToFov } from '../../domain/cinema';
 import { isJsonObject, type Json } from '../../domain/json';
@@ -30,6 +30,8 @@ function viewEdges(fov: number, length = 1.5, aspect = 16 / 9): BufferGeometry {
   return new BufferGeometry().setAttribute('position', new Float32BufferAttribute(points.flat(), 3));
 }
 
+/** Shows what the probe sees, as it is in its own box. */
+const mirrorBall = new Mesh(new SphereGeometry(0.25, 32, 16), new MeshStandardMaterial({ metalness: 1, roughness: 0 }));
 const bulb = new SphereGeometry(0.14, 12, 8);
 const ring = new EdgesGeometry(new CircleGeometry(1, 48));
 
@@ -87,6 +89,13 @@ export function createGizmo(schema: ComponentSchema, data: Json): Object3D | nul
     outline.position.fromArray(readField(schema, data, 'center') as number[]);
     outline.renderOrder = 10;
     gizmo.add(outline);
+  } else if (schema.gizmo === 'probe') {
+    const box = new LineSegments(boxEdges, lineMaterial);
+    box.position.fromArray(readField(schema, data, 'center') as number[]);
+    box.scale.fromArray(readField(schema, data, 'size') as number[]);
+    box.renderOrder = 10;
+    box.userData.selectedOnly = true;
+    gizmo.add(mirrorBall.clone(), box);
   } else if (schema.gizmo === 'light') {
     gizmo.add(...lightGizmo(schema, data));
   } else if (schema.gizmo === 'camera') {

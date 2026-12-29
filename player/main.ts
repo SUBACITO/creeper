@@ -92,6 +92,7 @@ async function start(): Promise<void> {
     game.update(Math.min(timer.getDelta(), 0.05));
     const ratio = Math.min(devicePixelRatio, 2) * game.renderScale;
     if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio);
+    game.reflections.update(renderer, world, camera);
     post.render(world, camera, game.postProcessing());
   });
 }

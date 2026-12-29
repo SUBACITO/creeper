@@ -27,9 +27,9 @@ export interface ObjectSchema {
 export interface ComponentSchema extends ObjectSchema {
   /**
    * How the viewport draws the component. `box` reads `center` and `size`, `sphere` reads `center` and `radius`,
-   * `capsule` also `height`, `camera` reads `fov`, `dolly` reads `waypoints`, and `light` what a Light has.
+   * `capsule` also `height`, `camera` reads `fov`, `dolly` reads `waypoints`, `probe` reads `center` and `size`, and `light` what a Light has.
    */
-  readonly gizmo?: 'box' | 'sphere' | 'capsule' | 'marker' | 'camera' | 'light' | 'dolly';
+  readonly gizmo?: 'box' | 'sphere' | 'capsule' | 'marker' | 'camera' | 'light' | 'dolly' | 'probe';
   /** Made from a script file of the project. */
   readonly script?: boolean;
 }
