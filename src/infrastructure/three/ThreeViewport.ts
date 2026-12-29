@@ -40,6 +40,8 @@ const CLICK_DISTANCE = 4;
 const UNPICKABLE_LAYER = 'IgnoreRaycast';
 const GROUND = new Plane(new Vector3(0, 1, 0), 0);
 const MAX_OUTLINES = 60;
+/** Milliseconds without a change before reflections are taken again. */
+const REFLECTION_DELAY = 150;
 /** The picture of the selected camera, in CSS pixels and as a part of the panel. */
 const PREVIEW = { margin: 10, border: 2, part: 0.28 };
 
@@ -100,6 +102,7 @@ export class ThreeViewport implements Viewport {
   private last: EditorState | null = null;
   private frameScene: string | null = null;
   private frameRequested = false;
+  private reflectionTimer: ReturnType<typeof setTimeout> | undefined;
   private mounted = false;
   private gridShown = true;
   private uiShown = true;
@@ -458,7 +461,12 @@ export class ThreeViewport implements Viewport {
   }
 
   private onMirrorChange(): void {
-    this.mirror.reflections.refresh();
+    // While a number is dragged there is a change for every step
+    clearTimeout(this.reflectionTimer);
+    this.reflectionTimer = setTimeout(() => {
+      this.mirror.reflections.refresh();
+      this.invalidate();
+    }, REFLECTION_DELAY);
     if (this.mirror.loading !== this.stats.getState().loadingModels) this.stats.set({ loadingModels: this.mirror.loading });
     if (this.frameScene && this.mirror.loading === 0 && !this.game) this.frameStart();
     if (!this.drag && this.last) this.updateSelection();

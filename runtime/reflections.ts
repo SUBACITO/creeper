@@ -74,6 +74,9 @@ ${ShaderChunk.envmap_physical_pars_fragment
 /** The sides of the box of a probe, in its own space. */
 const UNIT = new Box3(new Vector3().setScalar(-0.5), new Vector3().setScalar(0.5));
 const DOWN = new Vector3(0, -1, 0);
+const SIDES = 6;
+/** Aims the shadows of a sun at what is around a probe. */
+const below = new PerspectiveCamera();
 const bounds = new Box3();
 const inBox = new Box3();
 const extent = new Vector3();
@@ -87,6 +90,11 @@ export class ReflectionProbe {
   values: ProbeValues = readProbe(null);
   /** @internal */
   due = true;
+  /** @internal Whether anything that was drawn reflects it. */
+  used = false;
+  /** The side that is next. */
+  private side = 0;
+  private readonly camera = new CubeCamera(0.1, 1000, null as never);
   private volume = 0;
   private cube: WebGLCubeRenderTarget | null = null;
   private blurred: WebGLRenderTarget | null = null;
@@ -104,9 +112,12 @@ export class ReflectionProbe {
 
   /** @internal */
   configure(data: unknown): void {
+    const { near, far, resolution, hiddenLayer } = this.values;
     this.data = data;
     this.values = readProbe(data);
-    this.due = true;
+    // The box and the strength do not change the picture
+    const now = this.values;
+    if (near !== now.near || far !== now.far || resolution !== now.resolution || hiddenLayer !== now.hiddenLayer) this.due = true;
   }
 
   /** @internal The box goes where the object goes. */
@@ -141,32 +152,62 @@ export class ReflectionProbe {
     for (const { look } of this.looks.values()) (look as MeshStandardMaterial).envMap = this.blurred.texture;
   }
 
-  /** @internal */
+  /** @internal Take the whole picture now. */
   capture(renderer: WebGLRenderer, scene: Scene, generator: PMREMGenerator, lighting: Lighting): void {
-    const { values: { near, far, hiddenLayer }, uniforms, cube } = this;
-    const position = this.object.getWorldPosition(uniforms.probePosition.value);
+    this.side = 0;
+    this.shoot(renderer, scene, lighting, SIDES);
+    this.finish(generator);
+    this.due = false;
+  }
+
+  /** @internal One side for each frame, and then the blur: all at once would hold up every frame. */
+  advance(renderer: WebGLRenderer, scene: Scene, generator: PMREMGenerator, lighting: Lighting): void {
+    if (this.side < SIDES) this.shoot(renderer, scene, lighting, 1);
+    else this.finish(generator);
+  }
+
+  private shoot(renderer: WebGLRenderer, scene: Scene, lighting: Lighting, count: number): void {
+    const { values: { near, far, hiddenLayer }, camera } = this;
+    if (this.side === 0) {
+      this.object.getWorldPosition(camera.position);
+      camera.updateMatrixWorld();
+      for (const side of camera.children as PerspectiveCamera[]) {
+        Object.assign(side, { near, far });
+        side.updateProjectionMatrix();
+      }
+      if (camera.coordinateSystem !== renderer.coordinateSystem) {
+        camera.coordinateSystem = renderer.coordinateSystem;
+        camera.updateCoordinateSystem();
+      }
+    }
     const hidden: Object3D[] = [];
     if (hiddenLayer) scene.traverseVisible((node) => { if (node.userData.layer === hiddenLayer) hidden.push(node); });
     for (const node of hidden) node.visible = false;
-    const below = new PerspectiveCamera();
-    below.position.copy(position);
-    below.lookAt(DOWN.clone().add(position));
+    below.position.copy(camera.position);
+    below.lookAt(DOWN.clone().add(camera.position));
     lighting.update(below);
     const { shadowMap } = renderer;
     const { autoUpdate } = shadowMap;
-    // The six sides have the same shadows
+    const target = renderer.getRenderTarget();
+    // The sides have the same shadows
     shadowMap.autoUpdate = false;
     shadowMap.needsUpdate = true;
     try {
-      const camera = new CubeCamera(near, far, cube!);
-      camera.position.copy(position);
-      camera.update(renderer, scene);
+      for (const end = this.side + count; this.side < end; this.side++) {
+        renderer.setRenderTarget(this.cube, this.side);
+        renderer.render(scene, camera.children[this.side] as PerspectiveCamera);
+      }
     } finally {
+      renderer.setRenderTarget(target);
       shadowMap.autoUpdate = autoUpdate;
       for (const node of hidden) node.visible = true;
     }
-    generator.fromCubemap(cube!.texture, this.blurred as WebGLCubeRenderTarget);
-    this.due = false;
+  }
+
+  private finish(generator: PMREMGenerator): void {
+    generator.fromCubemap(this.cube!.texture, this.blurred as WebGLCubeRenderTarget);
+    this.uniforms.probePosition.value.copy(this.camera.position);
+    this.side = 0;
   }
 
   /** @internal Black while pictures are taken: a reflection in a reflection would differ each time. */
@@ -220,6 +261,10 @@ const inUse = new WeakMap<WebGLRenderer, { current: Reflections }>();
 /** The Reflection Probes of a scene, for the editor and for the game. */
 export class Reflections {
   private readonly probes = new Map<Object3D, ReflectionProbe>();
+  /** Those that are on, for the picture being drawn. */
+  private active: ReflectionProbe[] = [];
+  /** The probe of each object, for the picture being drawn: glass and the like draw it several times. */
+  private readonly found = new Map<Object3D, ReflectionProbe | null>();
   private generator: PMREMGenerator | null = null;
 
   constructor(private readonly lighting: Lighting) {}
@@ -241,6 +286,7 @@ export class Reflections {
       if (!probe) this.probes.set(object, probe = new ReflectionProbe(object));
       if (probe.data !== data) probe.configure(data);
     }
+    this.gather();
   }
 
   /** Take all pictures again. */
@@ -248,13 +294,16 @@ export class Reflections {
     for (const probe of this.probes.values()) probe.render();
   }
 
-  private get active(): ReflectionProbe[] {
-    return [...this.probes.values()].filter(({ values, object }) => values.enabled && isShown(object));
+  /** @internal Which probes there are for the next picture, and where. */
+  gather(): void {
+    this.found.clear();
+    this.active = [...this.probes.values()].filter(({ values, object }) => values.enabled && isShown(object));
+    for (const probe of this.active) probe.place();
   }
 
   /** Whether the next `update` takes a picture. */
   get due(): boolean {
-    return this.active.some(({ due, values }) => due || values.refresh === 'Every frame');
+    return [...this.probes.values()].some((probe) => needsPicture(probe) && isShown(probe.object));
   }
 
   /** Before every picture of the scene: takes those of the probes that need a new one. */
@@ -262,18 +311,24 @@ export class Reflections {
     const hook = inUse.get(renderer);
     if (hook) hook.current = this;
     else if (this.probes.size) install(renderer, this);
+    this.gather();
     const { active } = this;
     if (!active.length) return;
     const generator = this.generator ??= new PMREMGenerator(renderer);
-    for (const probe of active) {
-      probe.place();
-      probe.prepare(renderer, generator);
+    for (const probe of active) probe.prepare(renderer, generator);
+    const due = active.filter(needsPicture);
+    if (due.length) {
+      for (const probe of active) probe.mute(true);
+      for (const probe of due) {
+        if (probe.due) probe.capture(renderer, scene, generator, this.lighting);
+        else probe.advance(renderer, scene, generator, this.lighting);
+      }
+      for (const probe of active) probe.mute(false);
     }
-    const due = active.filter((probe) => probe.due || probe.values.refresh === 'Every frame');
+    // From here on only what the camera sees counts
+    for (const probe of active) probe.used = false;
+    this.found.clear();
     if (!due.length) return;
-    for (const probe of active) probe.mute(true);
-    for (const probe of due) probe.capture(renderer, scene, generator, this.lighting);
-    for (const probe of active) probe.mute(false);
     this.lighting.update(camera);
   }
 
@@ -281,6 +336,8 @@ export class Reflections {
   probeFor(object: Object3D): ReflectionProbe | null {
     const { active } = this;
     if (!active.length || !(object instanceof Mesh)) return null;
+    const known = this.found.get(object);
+    if (known !== undefined) return known;
     const source = object instanceof InstancedMesh ? object : object.geometry;
     if (!source.boundingBox) source.computeBoundingBox();
     // A floor has no height, and may be exactly on the edge
@@ -295,6 +352,8 @@ export class Reflections {
       best = probe;
       most = overlap;
     }
+    if (best) best.used = true;
+    this.found.set(object, best);
     return best;
   }
 
@@ -304,6 +363,9 @@ export class Reflections {
     this.generator = null;
   }
 }
+
+/** One that nothing in view reflects can wait. */
+const needsPicture = ({ due, used, values }: ReflectionProbe) => values.enabled && (due || (used && values.refresh === 'Every frame'));
 
 function isShown(object: Object3D): boolean {
   for (let node: Object3D | null = object; node; node = node.parent) if (!node.visible) return false;

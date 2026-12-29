@@ -25,7 +25,7 @@ test('an object reflects the probe it is in the most, unless another is more imp
   });
   const place = () => {
     game.root.updateMatrixWorld(true);
-    game.root.children.forEach((object) => game.reflectionProbe(object)?.place());
+    game.reflections.gather();
   };
   const seen = (name: string) => game.reflections.probeFor(game.find(name)!.children[0]!)?.object.name ?? null;
   place();
@@ -34,6 +34,7 @@ test('an object reflects the probe it is in the most, unless another is more imp
   place();
   expect(seen('E')).toBe('Left');
   game.find('Left')!.visible = false;
+  place();
   expect(seen('E')).toBeNull();
   game.destroy();
 });
@@ -97,5 +98,27 @@ test('three.js still has the shader code that probes change', async () => {
   expect(code.match(/envMapIntensity \* probeIntensity/g)).toHaveLength(2);
   expect(code).not.toContain('PI * envMapColor');
   expect(Object.keys(shader.uniforms)).toEqual(['probeBox', 'probePosition', 'probeProjects', 'probeIntensity']);
+  game.destroy();
+});
+
+test('only what changes the picture takes a new one, and every frame only for what is in view', async () => {
+  const game = await start({ objects: [probe('P', 0), cube('A', 0)] });
+  const object = game.find('P')!;
+  const it = game.reflectionProbe(object)!;
+  const set = (data: object) => {
+    it.due = false;
+    game.reflections.sync([{ object, data }]);
+    return game.reflections.due;
+  };
+  expect(game.reflections.due).toBe(true);
+  expect(set({ size: [4, 4, 4], intensity: 2, importance: 3, boxProjection: false })).toBe(false);
+  expect(set({ size: [4, 4, 4], hiddenLayer: 'Car' })).toBe(true);
+  expect(set({ size: [4, 4, 4], hiddenLayer: 'Car', refresh: 'Every frame' })).toBe(false);
+  game.root.updateMatrixWorld(true);
+  expect(game.reflections.probeFor(game.find('A')!.children[0]!)).toBe(it);
+  expect(game.reflections.due).toBe(true);
+  it.render();
+  it.values.enabled = false;
+  expect(game.reflections.due).toBe(false);
   game.destroy();
 });

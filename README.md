@@ -96,10 +96,12 @@ Polished, metallic and glass surfaces show it best: lower *Roughness*, raise *Me
 - Make the box as big as the room. *Box projection* then puts the reflections where the walls are; switch it off outdoors.
 - What moves, or stands where the picture is taken, should not be in it: give a car the layer `Car` and write `Car` in *Leave out layer*.
   Layers are listed under `layers` in `creeper.json`.
-- *On start* takes the picture once, and the editor again after each change. *Every frame* draws the scene six more times for each frame:
-  keep the *Resolution* at 256, and do not use it on weak devices.
+- *On start* takes the picture once, and the editor again after each change. *Every frame* keeps taking it,
+  one side for each frame and then the blur, so reflections lag a few frames. The blur is the most work: keep the *Resolution* at 256.
 - Where boxes overlap, the highest *Importance* wins, then the box the object is in the most. Probes do not blend into each other.
 - Metal is black inside a reflection, as in Unity with one bounce. A floor does not show the car that is left out.
+- Glass of a model may use *transmission*, for which three.js draws the whole scene once more. A Material with a low *Opacity* on that part
+  looks much the same, and is a lot faster.
 
 In a script, `this.game.reflectionProbe(object)!.render()` takes the picture again, for example when a light goes out.
 
