@@ -221,7 +221,7 @@ this.game.maxFps = 30;        // saves power; 0 is no limit
 
 ## UI
 
-**Object → UI** makes a *Text*, *Button*, *Input*, *Image*, *Bar* (health, loading) or *Panel*. It goes on a **Canvas**, which is made with the first one.
+**Object → UI** makes a *Text*, *Button*, *Input*, *Image*, *Bar* (health, loading), *Slider*, *Toggle*, *Dropdown* or *Panel*. It goes on a **Canvas**, which is made with the first one.
 Drag it in the scene, or set its place in the Inspector: *Anchor* is the side of the canvas it keeps to, X goes right and Y goes down
 from there. A width or height of 0 fits the text.
 
@@ -235,6 +235,10 @@ One in *World* space stays at the place of its object. With several, the one wit
 - *Go to scene* of a Button opens that scene, without a script.
 - An *Input* is for typing: a name, a chat. *Password* shows dots. A script on it hears `onInput(text)` and, on Enter, `onSubmit(text)`. From
   elsewhere, `this.game.ui(object)` has `text`, `focus()`, `blur()` and `focused`. The keys do not reach the game while the player types.
+- A *Slider* goes from *Least* to *Most*, a *Toggle* is on or off, and a *Dropdown* has *Choices* with commas between them. A script on one hears
+  `onChange(value)`: the number, whether it is on, or the text that was chosen. The list of a Dropdown is that of the browser, so on a phone it is the one of the phone.
+  The *Bar picture* is the full part of a Slider, the mark of a Toggle and the arrow of a Dropdown.
+- *Scroll* of a Panel lets it hold more than fits, for a long list or a big bag: with the wheel, the scrollbar or a finger. Its background and picture stay in place.
 - **Create inside → UI → Bar** on an enemy makes a health bar: its canvas is in the world. Move the canvas above the head.
 - **Any shape:** *Picture* is the look of a Panel, Button, Input, Image or Bar, and a Bar also has a *Bar picture* for the part that is full. Use a `.png` with
   see-through parts and choose it in the Inspector, or drag it onto the element. *Picture fit* **Sliced** keeps the corners as they are and stretches the rest, so one
@@ -252,11 +256,12 @@ One in *World* space stays at the place of its object. With several, the one wit
 - Panels with a background keep clicks away from the game; other elements let them through, except buttons.
 
 ```ts
-const score = this.game.ui(this.game.find('Canvas/Score')!)!;  // text, value, image, font, disabled, element (the HTML element)
+const score = this.game.ui(this.game.find('Canvas/Score')!)!;  // text, value, on, choice, choices, image, font, disabled, element (the HTML element)
 score.text = `Score: ${points}`;
 this.game.find('Canvas/Game over')!.visible = true;     // hides and shows an element and all in it
 
 onClick() { this.game.timeScale = 0; }                  // in a script on a Button. 0 pauses the game, 1 goes on
+onChange(value: number) { this.game.audio(this.game.find('Music')!)!.volume = value; }  // on a Slider
 ```
 
 While paused `update(dt)` still runs, with a `dt` of 0. After `captureMouse()`, call `this.input.releaseMouse()` to let the player use a menu.

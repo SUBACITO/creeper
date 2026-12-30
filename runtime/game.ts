@@ -174,6 +174,10 @@ export class Game {
     this.sounds = new Sounds(this.camera, this.root, options.loadSound, (message, error) => this.report(message, error));
     this.overlay = new Overlay({ hrefOf: options.hrefOf, onClick: (element) => this.click(element),
       onInput: ({ object, text }) => this.each((script) => { if (script.object === object) return script.onInput(text); }),
+      onChange: ({ object, values, choices }) => {
+        const value = values.kind === 'Slider' ? values.value : values.kind === 'Toggle' ? values.on : choices[values.choice] ?? '';
+        this.each((script) => { if (script.object === object) return script.onChange(value); });
+      },
       onSubmit: ({ object, text }) => this.each((script) => { if (script.object === object) return script.onSubmit(text); }),
     });
     this.particleSystems = new Particles({

@@ -1,4 +1,4 @@
-import { fileHref, inState, pictureStyle } from '../runtime/ui';
+import { choicesOf, clipOf, fileHref, inState, partOf, pictureStyle } from '../runtime/ui';
 import { expect, test } from 'bun:test';
 import { CANVAS_DEFAULTS, Script, UI_DEFAULTS, createGame, readUi, styleOf, type SceneData } from 'creeper';
 import { createDefaults, isFieldShown } from '../src/domain/schema';
@@ -130,4 +130,30 @@ test('a button has its own look while it is hovered, pressed or disabled', () =>
   expect(inState({ ...button, states: 'Colors', image: '/a.png', fit: 'Sliced' }, 'hover')).toMatchObject({ background: '#111111', tint: '#222222' });
   const pictures = { ...button, states: 'Pictures', image: '/a.png' };
   expect((['normal', 'hover', 'pressed'] as const).map((state) => inState(pictures, state).image)).toEqual(['/a.png', '/a.png', '/down.png']);
+});
+
+test('a slider goes from its least to its most, and what is full ends under the knob', () => {
+  const slider = readUi({ kind: 'Slider', min: -80, max: 0, value: -20, knobSize: 20 });
+  expect(partOf(slider)).toBe(0.75);
+  expect(clipOf(slider, false)).toBe('inset(0 calc((100% - 20px) * 0.25 + 10px) 0 0)');
+  expect([partOf({ ...slider, value: 5 }), partOf({ ...slider, value: -90 }), partOf({ ...slider, max: -80 })]).toEqual([1, 0, 0]);
+  expect(clipOf(readUi({ kind: 'Bar', value: 0.25 }), false)).toBe('inset(0 75% 0 0)');
+});
+
+test('a dropdown has what is between its commas, and scripts can give texts with commas', async () => {
+  expect(choicesOf({ choices: 'Low, Medium,,High ' })).toEqual(['Low', 'Medium', 'High']);
+  expect(choicesOf({ choices: '' })).toEqual([]);
+  const data: SceneData = { objects: [{ name: 'City', isEmpty: true, components: { UI: createUi('Dropdown') } }] };
+  const game = await createGame(data, { scripts: {}, loadModel: async () => { throw new Error('unused'); } });
+  const city = game.ui(game.find('City')!)!;
+  city.choices = ['Paris, France'];
+  city.choice = 0;
+  expect([city.choices, city.choice]).toEqual([['Paris, France'], 0]);
+  game.destroy();
+});
+
+test('what the player uses keeps its clicks from the game, also a panel that scrolls', () => {
+  const takes = (data: object) => styleOf(readUi({ backgroundOpacity: 0, ...data }), 'free')['pointer-events'];
+  expect(['Slider', 'Toggle', 'Dropdown'].map((kind) => takes({ kind }))).toEqual(['auto', 'auto', 'auto']);
+  expect([takes({ kind: 'Panel' }), takes({ kind: 'Panel', scroll: 'Up/down' })]).toEqual(['none', 'auto']);
 });
