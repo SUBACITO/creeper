@@ -265,6 +265,7 @@ export class Reflections {
   private active: ReflectionProbe[] = [];
   /** The probe of each object, for the picture being drawn: glass and the like draw it several times. */
   private readonly found = new Map<Object3D, ReflectionProbe | null>();
+  private readonly standIns = new WeakMap<Object3D, Object3D>();
   private generator: PMREMGenerator | null = null;
 
   constructor(private readonly lighting: Lighting) {}
@@ -332,9 +333,15 @@ export class Reflections {
     this.lighting.update(camera);
   }
 
+  /** @internal `drawn` reflects what `object` would. */
+  standIn(drawn: Object3D, object: Object3D): void {
+    this.standIns.set(drawn, object);
+  }
+
   /** The probe an object reflects: the most important one whose box it touches, then the one it is in the most. */
   probeFor(object: Object3D): ReflectionProbe | null {
     const { active } = this;
+    object = this.standIns.get(object) ?? object;
     if (!active.length || !(object instanceof Mesh)) return null;
     const known = this.found.get(object);
     if (known !== undefined) return known;
