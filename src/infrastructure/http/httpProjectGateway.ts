@@ -52,6 +52,9 @@ export class HttpProjectGateway implements ProjectGateway {
   listFiles = (id: string) => request<ProjectEntry[]>(`/${enc(id)}/tree`);
   findAssetUsage = (id: string, url: string) => request<string[]>(`/${enc(id)}/asset-usage?url=${enc(url)}`);
 
+  installPackage = (id: string, url: string) => request<Project>(`/${enc(id)}/packages`, json('POST', { url }));
+  removePackage = (id: string, name: string) => request<Project>(`/${enc(id)}/packages/${enc(name)}`, { method: 'DELETE' });
+
   build = (id: string) => request<BuiltGame>(`/${enc(id)}/build`, { method: 'POST' });
 
   async loadScene(id: string, name: string): Promise<LoadedScene> {

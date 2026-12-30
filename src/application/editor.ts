@@ -769,6 +769,41 @@ export class Editor {
     await this.refreshFiles();
   }
 
+  // --- Packages ------------------------------------------------------------------------
+
+  /** Download a package, or its newest version when it is there already. Resolves to whether that worked. */
+  installPackage(url: string): Promise<boolean> {
+    return this.changePackages('Could not install the package', (id) => this.gateway.installPackage(id, url), (before, after) => {
+      const [name, now] = Object.entries(after).find(([key, { commit, url: link }]) => before[key]?.commit !== commit || before[key]?.url !== link) ?? [];
+      if (!name || !now) return 'This is already the newest version';
+      const version = `${name} (${now.commit.slice(0, 7)})`;
+      return before[name] ? `Updated the package ${version}. Reload the page to see changed models` : `Installed the package ${version}`;
+    });
+  }
+
+  removePackage(name: string): Promise<boolean> {
+    return this.changePackages(`Could not remove ${name}`, (id) => this.gateway.removePackage(id, name), () => `Removed the package ${name}`);
+  }
+
+  private async changePackages(
+    failure: string, change: (projectId: string) => Promise<Project>, describe: (before: Project['packages'], after: Project['packages']) => string,
+  ): Promise<boolean> {
+    const { project, busy } = this.state;
+    if (!project || busy) return false;
+    this.stop();
+    this.store.set({ busy: 'installing' });
+    const ok = await this.attempt(failure, async () => {
+      const { packages } = await change(project.id);
+      const { project: current } = this.state;
+      if (current?.id !== project.id) return;
+      this.store.set({ project: { ...current, packages } });
+      await Promise.all([this.refreshScripts(), this.refreshFiles()]);
+      this.log('success', describe(project.packages, packages));
+    });
+    if (this.state.busy === 'installing') this.store.set({ busy: null });
+    return ok;
+  }
+
   // --- Scripts and play ----------------------------------------------------------------
 
   /** Compile the scripts again and offer them as components. */

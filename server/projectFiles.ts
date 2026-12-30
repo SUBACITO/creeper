@@ -34,6 +34,19 @@ function isGenuine(name: string, body: Buffer): boolean {
 /** Folder inside a project for files that belong to this machine; not part of the game. */
 export const DATA_DIR = '.creeper';
 
+/** Folder inside those for models, prefabs and scripts, with a folder for each installed package. */
+export const PACKAGES_DIR = 'packages';
+
+/** A folder of prefabs or scripts, and those that packages have inside it. */
+export async function withPackages(dir: string): Promise<string[]> {
+  const home = path.join(dir, PACKAGES_DIR);
+  const entries = await fs.readdir(home, { withFileTypes: true }).catch(emptyIfMissing);
+  return [dir, ...entries.filter((e) => e.isDirectory() && !e.name.startsWith('.')).map((e) => path.join(home, e.name)).sort()];
+}
+
+/** Whether files right inside `dir` count as those of `home`. */
+export const isHomeOrPackage = (home: string, dir: string): boolean => dir === home || path.dirname(dir) === path.join(home, PACKAGES_DIR);
+
 function emptyIfMissing(error: NodeJS.ErrnoException): [] {
   if (error.code === 'ENOENT') return [];
   throw error;
@@ -77,20 +90,37 @@ export class ProjectFiles {
   private readonly what: string;
 
   /** Prefabs are the same kind of file as scenes, in another folder. */
-  constructor(private readonly folder: ProjectFolder, prefabs = false) {
+  constructor(private readonly folder: ProjectFolder, private readonly prefabs = false) {
     this.dir = prefabs ? folder.prefabsDir : folder.scenesDir;
     this.suffix = prefabs ? PREFAB_SUFFIX : folder.sceneSuffix;
     this.what = prefabs ? 'Prefab' : 'Scene';
   }
 
+  /** Where a scene of the project itself is, or would be. */
   private scenePath(name: string): string {
     if (!SCENE_NAME.test(name)) throw new HttpError(400, `${this.what} names may only use letters, digits, - and _`);
     return path.join(this.dir, `${name}${this.suffix}`);
   }
 
+  /** Packages bring prefabs, but no scenes. When two have the same name, the one of the project counts. */
+  async locateAll(): Promise<{ name: string; file: string }[]> {
+    const found = new Map<string, string>();
+    for (const dir of this.prefabs ? await withPackages(this.dir) : [this.dir]) {
+      for (const file of await readdirIfExists(dir)) {
+        const name = file.slice(0, -this.suffix.length);
+        if (file.endsWith(this.suffix) && !found.has(name)) found.set(name, path.join(dir, file));
+      }
+    }
+    return [...found].map(([name, file]) => ({ name, file })).sort((a, b) => (a.name < b.name ? -1 : 1));
+  }
+
+  private async locate(name: string): Promise<string> {
+    const own = this.scenePath(name);
+    return (await this.locateAll()).find((found) => found.name === name)?.file ?? own;
+  }
+
   async listScenes(): Promise<string[]> {
-    const files = await readdirIfExists(this.dir);
-    return files.filter((f) => f.endsWith(this.suffix)).map((f) => f.slice(0, -this.suffix.length)).sort();
+    return (await this.locateAll()).map(({ name }) => name);
   }
 
   async readAll(): Promise<{ name: string; data: unknown; revision: string }[]> {
@@ -98,7 +128,7 @@ export class ProjectFiles {
   }
 
   async readScene(name: string): Promise<{ data: unknown; revision: string }> {
-    const text = await readIfExists(this.scenePath(name));
+    const text = await readIfExists(await this.locate(name));
     if (text === null) throw new HttpError(404, `${this.what} "${name}" does not exist`);
     try {
       return { data: JSON.parse(text), revision: revisionOf(text) };
@@ -109,6 +139,7 @@ export class ProjectFiles {
 
   async writeScene(name: string, data: unknown, revision: string | null): Promise<string> {
     const file = this.scenePath(name);
+    if (await this.locate(name) !== file) throw new HttpError(403, `"${name}" belongs to a package, and an update would undo the change. Unpack an instance and make a prefab of your own`);
     const current = await readIfExists(file);
     if (revision !== null && (current === null || revisionOf(current) !== revision)) {
       throw new HttpError(409, `${this.what} "${name}" was changed outside the editor`);
@@ -121,6 +152,7 @@ export class ProjectFiles {
 
   async createScene(name: string, data: unknown = { version: 1, name, objects: [] }): Promise<void> {
     const file = this.scenePath(name);
+    if (await this.locate(name) !== file) throw new HttpError(409, `${this.what} "${name}" already exists in a package`);
     await fs.mkdir(this.dir, { recursive: true });
     try {
       await fs.writeFile(file, `${JSON.stringify(data, null, 2)}\n`, { flag: 'wx' });

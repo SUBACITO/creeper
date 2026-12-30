@@ -121,6 +121,11 @@ export async function newFolder(editor: Editor, parent: string): Promise<void> {
   if (name) await editor.createFolder(parent, name);
 }
 
+export async function removePackage(editor: Editor, name: string): Promise<void> {
+  const message = 'Objects that use its models, prefabs or scripts will be missing or stand still. The files move to .creeper/trash in the project.';
+  if (await ask(`Remove ${name}?`, message, [{ value: 'remove', label: 'Remove', style: 'danger' }])) await editor.removePackage(name);
+}
+
 export async function deleteAsset(editor: Editor, asset: Asset): Promise<void> {
   let usage: string[];
   try {

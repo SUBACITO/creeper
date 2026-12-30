@@ -55,7 +55,7 @@ export interface EditorState {
   readonly tool: Tool;
   readonly space: Space;
   readonly snap: boolean;
-  readonly busy: 'loading' | 'saving' | 'building' | null;
+  readonly busy: 'loading' | 'saving' | 'building' | 'installing' | null;
   readonly log: readonly LogEntry[];
 }
 

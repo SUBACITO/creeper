@@ -42,6 +42,8 @@ const configSchema = z.strictObject({
   components: z.record(z.string(), z.strictObject({ label: z.string(), gizmo: z.enum(['box', 'sphere', 'capsule', 'marker']).optional(), fields })).default({}),
   settings: z.record(z.string(), z.strictObject({ label: z.string(), fields })).default({}),
   previews: z.record(z.string(), z.strictObject({ module: z.string(), export: z.string() })).default({}),
+  /** Written when a package is installed. */
+  packages: z.record(z.string().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/), z.strictObject({ url: z.string(), commit: z.string() })).default({}),
 });
 
 export interface ProjectFolder {
@@ -91,6 +93,7 @@ export async function loadProject(id: string, root: string): Promise<ProjectFold
       layers: config.layers,
       components: config.components,
       settings: config.settings,
+      packages: config.packages,
       previews: Object.fromEntries(Object.entries(config.previews).map(([type, preview]) => [type, {
         url: `/@fs/${path.resolve(root, preview.module).replaceAll('\\', '/').replace(/^\//, '')}`,
         export: preview.export,
