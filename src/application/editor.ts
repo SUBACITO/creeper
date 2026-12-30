@@ -6,14 +6,14 @@ import { componentsOf, contains, extractPrefab, replaceByInstance, rootOf, unpac
 import * as scenes from '../domain/scene';
 import type { Entity, EntityId, SceneDocument } from '../domain/scene';
 import { AUDIO_COMPONENT, AUDIO_SCHEMA } from '../domain/audio';
-import { CANVAS_COMPONENT, CANVAS_SCHEMA, UI_COMPONENT, createUi, isScreenCanvas, isUi, type UiKind } from '../domain/ui';
+import { CANVAS_COMPONENT, CANVAS_SCHEMA, UI_COMPONENT, UI_SCHEMA, createUi, isScreenCanvas, isUi, type UiKind } from '../domain/ui';
 import { BUILT_IN, CAMERA_COMPONENT, CAMERA_SCHEMA, FOLLOW_VIEW } from '../domain/builtIn';
 import { CINEMA_COMPONENT, CINEMA_SCHEMA, DEFAULT_WAYPOINTS, DOLLY_TRACK_COMPONENT, DOLLY_TRACK_SCHEMA, writeWaypoints } from '../domain/cinema';
 import { BUILT_IN_SETTINGS, LIGHTS, LIGHT_COMPONENT, LIGHT_SCHEMA, MATERIAL_COMPONENT, MATERIAL_SCHEMA, PROBE_COMPONENT, PROBE_SCHEMA, type LightKind } from '../domain/looks';
 import { PARTICLES_COMPONENT, PARTICLES_SCHEMA, PARTICLE_PRESETS, type ParticlePreset } from '../domain/particles';
 import { PHYSICS, SHAPE_COLLIDERS } from '../domain/physics';
 import { SHAPES, SHAPE_COMPONENT, SHAPE_SCHEMA, type ShapeName } from '../domain/shapes';
-import { createDefaults, hasSize, type ComponentSchema } from '../domain/schema';
+import { createDefaults, hasSize, isFieldShown, type ComponentSchema } from '../domain/schema';
 import { IDENTITY, type Transform, type Vec3 } from '../domain/transform';
 import { INITIAL_STATE, isDirty, type EditorState, type LogEntry, type Space, type Tool } from './editorState';
 import { ConflictError, type LoadedScene, type ProjectGateway, type SceneView, type ScriptCatalog, type ScriptInfo } from './ports';
@@ -532,6 +532,11 @@ export class Editor {
   setTexture(id: EntityId, url: string): void {
     this.apply('Set texture', (scene) => {
       const components = this.componentsOf(id);
+      if (UI_COMPONENT in components) {
+        if (!isFieldShown(UI_SCHEMA, components[UI_COMPONENT], 'image')) return scene;
+        const own = scene.entities.get(id)!.components[UI_COMPONENT];
+        return scenes.setComponent(scene, [id], UI_COMPONENT, { ...(isJsonObject(own) ? own : {}), image: url });
+      }
       const now = scene.entities.get(id)!.components[MATERIAL_COMPONENT];
       const data = isJsonObject(now) ? now : MATERIAL_COMPONENT in components ? {} : { ...createDefaults(MATERIAL_SCHEMA), ...this.look(components), color: '#ffffff' };
       return scenes.setComponent(scene, [id], MATERIAL_COMPONENT, { ...data, texture: url });

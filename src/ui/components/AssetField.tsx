@@ -1,21 +1,23 @@
-import { Image, Play, Square, Volume2 } from 'lucide-react';
+import { Image, Play, Square, Type, Volume2 } from 'lucide-react';
 import { useEffect, useRef, useState, type DragEvent } from 'react';
-import { isImage, isSound } from '../../domain/project';
+import { assetKind } from '../../domain/project';
 import { useEditorState, useServices } from '../services';
 import { ASSET_DRAG_TYPE, AssetPicture } from './AssetPicture';
 
 interface Props {
-  readonly kind: 'image' | 'sound';
+  readonly kind: 'image' | 'sound' | 'font';
   readonly label: string;
   readonly value: string;
   readonly onChange: (url: string) => void;
 }
 
-/** Chooses a picture or sound of the project. Also takes one dragged from the Project panel or from the computer. */
+const NAMES = { image: 'picture', sound: 'sound', font: 'font' } as const;
+
+/** Chooses a picture, sound or font of the project. Also takes one dragged from the Project panel or from the computer. */
 export function AssetField({ kind, label, value, onChange }: Props) {
   const { editor } = useServices();
   const assets = useEditorState((s) => s.assets);
-  const fits = kind === 'image' ? isImage : isSound;
+  const fits = (file: string) => assetKind(file) === kind;
   const options = assets.filter((a) => fits(a.url));
 
   const onDrop = async (event: DragEvent) => {
@@ -31,9 +33,10 @@ export function AssetField({ kind, label, value, onChange }: Props) {
     <div className="field" onDragOver={(e) => e.preventDefault()} onDrop={(e) => void onDrop(e)}>
       <span className="field-label">{label}</span>
       <span className="image-field">
-        {kind === 'image' ? <AssetPicture url={value} fallback={<Image size={14} />} /> : <ListenButton url={value} />}
-        <select className="input" aria-label={label} value={value} title={value || `Drop a ${kind === 'image' ? 'picture' : 'sound'} here`} onChange={(e) => onChange(e.target.value)}>
-          <option value="">None</option>
+        {kind === 'image' ? <AssetPicture url={value} fallback={<Image size={14} />} />
+          : kind === 'sound' ? <ListenButton url={value} /> : <span className="asset-preview"><Type size={14} /></span>}
+        <select className="input" aria-label={label} value={value} title={value || `Drop a ${NAMES[kind]} here`} onChange={(e) => onChange(e.target.value)}>
+          <option value="">{kind === 'font' ? 'Default' : 'None'}</option>
           {value && !options.some((a) => a.url === value) && <option value={value}>{value} (not found)</option>}
           {options.map(({ url, name, folder }) => <option key={url} value={url}>{folder ? `${name} (${folder})` : name}</option>)}
         </select>

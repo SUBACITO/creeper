@@ -184,6 +184,8 @@ export interface Viewport extends SceneView {
   /** Scene position under a screen point. */
   /** What is drawn at a point of the page, or null. */
   entityAt(clientX: number, clientY: number): EntityId | null;
+  /** The object whose UI is under the mouse, from the target of its event. */
+  uiAt(target: EventTarget): EntityId | null;
   pointAt(clientX: number, clientY: number): Vec3;
   /** Names of the clips an Animator on the object can use. */
   clipsOf(id: EntityId): readonly string[];

@@ -15,11 +15,15 @@ export const CANVAS_SCHEMA: ComponentSchema = {
 };
 
 const SHOWS_TEXT = ['Text', 'Button', 'Input', 'Bar'];
+const HAS_PICTURE = ['Panel', 'Button', 'Input', 'Image', 'Bar'];
 const ANCHORS = [
   'Top Left', 'Top', 'Top Right', 'Left', 'Center', 'Right', 'Bottom Left', 'Bottom', 'Bottom Right', 'Stretch',
 ];
 const units = (label: string, value: number, when?: FieldSchema['when']): FieldSchema => ({ type: 'number', label, default: value, step: 1, when });
 const size = (label: string, value: number): FieldSchema => ({ type: 'number', label, default: value, min: 0, step: 1 });
+
+const DETAILS = { group: 'Text details', when: { kind: SHOWS_TEXT } };
+const letters = (label: string, value: number, min?: number) => ({ ...DETAILS, type: 'number', label, default: value, min, step: 1 }) as const;
 
 export const UI_SCHEMA: ComponentSchema = {
   label: 'UI',
@@ -33,23 +37,39 @@ export const UI_SCHEMA: ComponentSchema = {
     secret: { type: 'boolean', label: 'Password', default: false, when: { kind: ['Input'] } },
     value: { type: 'number', label: 'Value', default: 1, min: 0, max: 1, step: 0.05, when: { kind: ['Bar'] } },
     barColor: { type: 'color', label: 'Bar color', default: '#4caf50', when: { kind: ['Bar'] } },
+    barImage: { type: 'image', label: 'Bar picture', default: '', when: { kind: ['Bar'] } },
     anchor: { type: 'select', label: 'Anchor', default: 'Center', options: ANCHORS },
     x: units('X', 0),
     y: units('Y', 0),
     width: size('Width', 200),
     height: size('Height', 60),
+    font: { type: 'font', label: 'Font', default: '', when: { kind: SHOWS_TEXT } },
     fontSize: { type: 'number', label: 'Font size', default: 24, min: 1, step: 1, when: { kind: SHOWS_TEXT } },
     bold: { type: 'boolean', label: 'Bold', default: false, when: { kind: SHOWS_TEXT } },
+    italic: { type: 'boolean', label: 'Italic', default: false, when: { kind: SHOWS_TEXT } },
     align: { type: 'select', label: 'Align', default: 'Center', options: ['Left', 'Center', 'Right'], when: { kind: SHOWS_TEXT } },
+    alignY: { type: 'select', label: 'Align up/down', default: 'Middle', options: ['Top', 'Middle', 'Bottom'], when: { kind: ['Text', 'Button', 'Bar'] } },
     textColor: { type: 'color', label: 'Text color', default: '#ffffff', when: { kind: SHOWS_TEXT } },
+    textPadding: letters('Text padding', 0, 0),
+    letterSpacing: letters('Letter spacing', 0),
+    lineHeight: { ...letters('Line height', 1.25, 0.1), step: 0.05 },
+    outline: { ...letters('Outline', 0, 0), step: 0.5 },
+    outlineColor: { ...DETAILS, type: 'color', label: 'Outline color', default: '#000000' },
+    shadowX: letters('Shadow X', 0),
+    shadowY: letters('Shadow Y', 0),
+    shadowBlur: letters('Shadow blur', 0, 0),
+    shadowColor: { ...DETAILS, type: 'color', label: 'Shadow color', default: '#000000' },
     background: { type: 'color', label: 'Background', default: '#000000' },
     backgroundOpacity: { type: 'number', label: 'Opacity', default: 0.5, min: 0, max: 1, step: 0.05 },
     radius: { type: 'number', label: 'Round corners', default: 8, min: 0, step: 1 },
-    image: { type: 'image', label: 'Picture', default: '', when: { kind: ['Panel', 'Button', 'Image'] } },
-    fit: { type: 'select', label: 'Picture fit', default: 'Stretch', options: ['Stretch', 'Contain', 'Cover'], when: { kind: ['Panel', 'Button', 'Image'] } },
+    image: { type: 'image', label: 'Picture', default: '', when: { kind: HAS_PICTURE } },
+    fit: { type: 'select', label: 'Picture fit', default: 'Stretch', options: ['Stretch', 'Contain', 'Cover', 'Sliced'], when: { kind: HAS_PICTURE } },
+    slice: { type: 'number', label: 'Corner size', default: 16, min: 0, step: 1, when: { kind: HAS_PICTURE, fit: ['Sliced'] } },
     arrange: { type: 'select', label: 'Arrange', default: 'Free', options: ['Free', 'Column', 'Row'], when: { kind: ['Panel'] } },
     gap: { type: 'number', label: 'Gap', default: 12, min: 0, step: 1, when: { kind: ['Panel'], arrange: ['Column', 'Row'] } },
     padding: { type: 'number', label: 'Padding', default: 16, min: 0, step: 1, when: { kind: ['Panel'], arrange: ['Column', 'Row'] } },
+    contentX: { type: 'select', label: 'Align', default: 'Center', options: ['Left', 'Center', 'Right'], when: { kind: ['Panel'], arrange: ['Column', 'Row'] } },
+    contentY: { type: 'select', label: 'Align up/down', default: 'Middle', options: ['Top', 'Middle', 'Bottom'], when: { kind: ['Panel'], arrange: ['Column', 'Row'] } },
   },
 };
 

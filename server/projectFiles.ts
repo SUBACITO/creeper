@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { isImage, isSound, type Asset } from '../src/domain/project';
+import { assetKind, type Asset } from '../src/domain/project';
 import type { ProjectFolder } from './projects';
 
 export class HttpError extends Error {
@@ -11,12 +11,8 @@ export class HttpError extends Error {
 }
 
 const SCENE_NAME = /^[a-z0-9][a-z0-9_-]*$/i;
-export const MODEL_FILE = /\.(glb|gltf)$/i;
 
 const revisionOf = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 16);
-
-/** Files scenes can use. */
-const isAsset = (file: string) => MODEL_FILE.test(file) || isImage(file) || isSound(file);
 
 /** Whether the contents are what the name says. */
 function isGenuine(name: string, body: Buffer): boolean {
@@ -25,6 +21,8 @@ function isGenuine(name: string, body: Buffer): boolean {
   if (/\.png$/i.test(name)) return start.startsWith('\x89PNG');
   if (/\.webp$/i.test(name)) return start.startsWith('RIFF') && start.endsWith('WEBP');
   if (/\.wav$/i.test(name)) return start.startsWith('RIFF') && start.endsWith('WAVE');
+  if (/\.woff2?$/i.test(name)) return start.startsWith(/2$/.test(name) ? 'wOF2' : 'wOFF');
+  if (/\.(ttf|otf)$/i.test(name)) return ['\0\x01\0\0', 'OTTO', 'true'].some((sign) => start.startsWith(sign));
   if (/\.ogg$/i.test(name)) return start.startsWith('OggS');
   // An MP3 begins with its title, or with sound at once
   if (/\.mp3$/i.test(name)) return start.startsWith('ID3') || (body[0] === 0xff && (body[1]! & 0xe0) === 0xe0);
@@ -175,7 +173,7 @@ export class ProjectFiles {
 
   async listAssets(): Promise<Asset[]> {
     const entries = await fs.readdir(this.folder.assetsDir, { recursive: true, withFileTypes: true }).catch(emptyIfMissing);
-    const files = entries.filter((e) => e.isFile() && isAsset(e.name)).map((e) => path.join(e.parentPath, e.name));
+    const files = entries.filter((e) => e.isFile() && assetKind(e.name)).map((e) => path.join(e.parentPath, e.name));
     return (await Promise.all(files.map((file) => this.describeAsset(file)))).sort((a, b) => a.url.localeCompare(b.url));
   }
 
@@ -188,14 +186,14 @@ export class ProjectFiles {
 
   private modelPath(url: string): string {
     const prefix = `${this.folder.assetsUrl}/`;
-    if (!url.startsWith(prefix) || !isAsset(url)) throw new HttpError(400, 'Not a model, picture or sound of this project');
+    if (!url.startsWith(prefix) || !assetKind(url)) throw new HttpError(400, 'Not a model, picture, sound or font of this project');
     return this.assetPath(url.slice(prefix.length));
   }
 
   /** Goes into `target` when that is a folder of models, else into the folder for imports. */
   async importAsset(fileName: string, body: Buffer, target: string | null = null): Promise<Asset> {
     const safe = path.basename(fileName).replace(/[^a-z0-9._-]/gi, '_');
-    if (!/\.glb$/i.test(safe) && !isImage(safe) && !isSound(safe)) throw new HttpError(400, 'Only .glb models, .png, .jpg or .webp pictures and .mp3, .ogg or .wav sounds can be imported');
+    if (!assetKind(safe) || /\.gltf$/i.test(safe)) throw new HttpError(400, 'Only .glb models, .png, .jpg or .webp pictures, .mp3, .ogg or .wav sounds and .ttf, .otf or .woff2 fonts can be imported');
     if (!isGenuine(safe, body)) throw new HttpError(400, `The file is not a valid ${path.extname(safe).slice(1).toUpperCase()}`);
     const within = target === null ? '..' : path.relative(this.folder.assetsDir, target);
     const usable = within !== '..' && !within.startsWith(`..${path.sep}`) && !path.isAbsolute(within);

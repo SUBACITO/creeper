@@ -720,6 +720,11 @@ export class ThreeViewport implements Viewport {
     return hit ? this.entityOf(hit.object)?.id ?? null : null;
   }
 
+  uiAt(target: EventTarget): EntityId | null {
+    const element = this.mirror.overlay.from(target);
+    return element && (this.entityOf(element.object)?.id ?? null);
+  }
+
   pointAt(clientX: number, clientY: number): Vec3 {
     this.aim(clientX, clientY);
     const point = this.hits((object) => !isHelper(object))?.point ?? this.raycaster.ray.intersectPlane(GROUND, new Vector3());

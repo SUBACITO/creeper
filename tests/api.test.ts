@@ -212,7 +212,7 @@ test('folders outside the project are in the tree too', async () => {
   expect(file).toBe(path.join(game, 'models/props/tree.glb'));
 });
 
-test('prefabs are read, created and saved like scenes; sounds are checked and served', async () => {
+test('prefabs are read, created and saved like scenes; sounds and fonts are checked and served', async () => {
   const data = { version: 1, objects: [{ name: 'Enemy', isEmpty: true, components: { AudioSource: { clip: '/models/imported/hit.wav' } } }] };
   expect((await post('demo/prefabs/Enemy', { data })).status).toBe(200);
   expect((await post('demo/prefabs/Enemy', { data })).status).toBe(409);
@@ -225,6 +225,10 @@ test('prefabs are read, created and saved like scenes; sounds are checked and se
   expect((await upload('hit.wav', 'not a sound, really')).status).toBe(400);
   expect((await upload('hit.wav', 'RIFF0000WAVEfmt ')).status).toBe(200);
   expect((await fetch(`${base}/demo/files/imported/hit.wav`)).headers.get('content-type')).toBe('audio/wav');
+  expect((await upload('title.ttf', 'not a font')).status).toBe(400);
+  expect((await upload('title.ttf', '\0\x01\0\0 and the letters')).status).toBe(200);
+  expect((await fetch(`${base}/demo/files/imported/title.ttf`)).headers.get('content-type')).toBe('font/ttf');
+  expect(await (await fetch(`${base}/demo/tree`)).json()).toContainEqual(expect.objectContaining({ kind: 'font', ref: '/models/imported/title.ttf' }));
   expect(await (await fetch(`${base}/demo/asset-usage?url=/models/imported/hit.wav`)).json()).toEqual(['Enemy (prefab)']);
   expect((await fetch(`${base}/demo/build/..%2f..%2fcreeper.json`)).status).toBe(403);
 });

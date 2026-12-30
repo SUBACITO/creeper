@@ -1,14 +1,15 @@
-import { Box, ChevronRight, Clapperboard, CodeXml, File, Folder, FolderOpen, Image, Package, Plus, RefreshCw, Search, Upload, Volume2, type LucideIcon } from 'lucide-react';
+import { Box, ChevronRight, Clapperboard, CodeXml, File, Folder, FolderOpen, Image, Package, Plus, RefreshCw, Search, Type, Upload, Volume2, type LucideIcon } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react';
-import { folderOf, isImage, isSound, nameOf, type ProjectEntry } from '../../domain/project';
+import { assetKind, folderOf, nameOf, type ProjectEntry } from '../../domain/project';
+import { UI_COMPONENT } from '../../domain/ui';
 import { ASSET_DRAG_TYPE, AssetPicture, PREFAB_DRAG_TYPE } from '../components/AssetPicture';
 import { Menu, type MenuItem } from '../components/Menu';
 import { deleteAsset, editPrefab, newFolder, newScene, newScript, switchScene } from '../flows';
 import { useEditorState, useServices } from '../services';
 
-const ICONS: Record<ProjectEntry['kind'], LucideIcon> = { folder: Folder, scene: Clapperboard, prefab: Package, script: CodeXml, model: Box, image: Image, sound: Volume2, file: File };
+const ICONS: Record<ProjectEntry['kind'], LucideIcon> = { folder: Folder, scene: Clapperboard, prefab: Package, script: CodeXml, model: Box, image: Image, sound: Volume2, font: Type, file: File };
 
-const KIND_LABELS: Record<ProjectEntry['kind'], string> = { folder: 'Folder', scene: 'Scene', prefab: 'Prefab', script: 'Script', model: 'Model', image: 'Picture', sound: 'Sound', file: 'File' };
+const KIND_LABELS: Record<ProjectEntry['kind'], string> = { folder: 'Folder', scene: 'Scene', prefab: 'Prefab', script: 'Script', model: 'Model', image: 'Picture', sound: 'Sound', font: 'Font', file: 'File' };
 
 const formatSize = (bytes: number) => (bytes < 1e6 ? `${Math.ceil(bytes / 1e3)} KB` : `${(bytes / 1e6).toFixed(1)} MB`);
 
@@ -40,7 +41,7 @@ export function ProjectPanel() {
   };
   const importFiles = async (list: readonly File[]) => {
     const [first] = await editor.importAssets(list, folder);
-    if (first) reveal(isImage(first.url) ? 'image' : isSound(first.url) ? 'sound' : 'model', first.url);
+    if (first) reveal(assetKind(first.url)!, first.url);
   };
 
   const open = (entry: ProjectEntry) => {
@@ -55,6 +56,7 @@ export function ProjectPanel() {
       case 'prefab': return void editPrefab(editor, entry.ref!);
       case 'image': return putImage(entry);
       case 'sound': return listen(entry.ref!);
+      case 'font': return editor.setComponentField(UI_COMPONENT, 'font', entry.ref!);
       default: return void editor.openFile(entry.path);
     }
   };
@@ -88,17 +90,17 @@ export function ProjectPanel() {
     if (!entry) {
       return setMenu({ ...at, items: [
         { label: 'Create', items: createItems() },
-        { label: 'Import model, picture or sound…', run: () => picker.current!.click() },
+        { label: 'Import model, picture, sound or font…', run: () => picker.current!.click() },
         '-',
         { label: 'Refresh', run: () => void editor.refreshFiles() },
       ] });
     }
-    const image = entry.kind === 'image';
-    const asset = (image || entry.kind === 'model' || entry.kind === 'sound') && editor.state.assets.find((a) => a.url === entry.ref);
+    const onSelected = entry.kind === 'image' || entry.kind === 'font';
+    const asset = (onSelected || entry.kind === 'model' || entry.kind === 'sound') && editor.state.assets.find((a) => a.url === entry.ref);
     setMenu({ ...at, items: [
       ...(entry.kind === 'prefab' ? [{ label: 'Place in scene', disabled: !editor.state.scene, run: () => editor.placePrefab(entry.ref!) }] : []),
       ...(entry.kind === 'sound' ? [{ label: 'Put on selected object', disabled: !editor.state.selection.length, run: () => putSound(entry) }] : []),
-      { label: entry.kind === 'sound' ? 'Listen / Stop' : image ? 'Put on selected object' : asset ? 'Place in scene' : 'Open', disabled: image ? !editor.state.selection.length : entry.kind === 'model' && !editor.state.scene, run: () => open(entry) },
+      { label: entry.kind === 'sound' ? 'Listen / Stop' : onSelected ? 'Put on selected object' : asset ? 'Place in scene' : 'Open', disabled: onSelected ? !editor.state.selection.length : entry.kind === 'model' && !editor.state.scene, run: () => open(entry) },
       ...(query ? [{ label: 'Show in folder', run: () => goTo(folderOf(entry.path)) }] : []),
       { label: 'Copy path', run: () => void navigator.clipboard.writeText(entry.path) },
       ...(asset ? [
@@ -139,7 +141,7 @@ export function ProjectPanel() {
           <input aria-label="Search project" placeholder="Search project" value={filter} onChange={(e) => setFilter(e.target.value)} />
         </label>
         <button type="button" className="icon-button" title="Refresh" aria-label="Refresh" onClick={() => void editor.refreshFiles()}><RefreshCw size={15} /></button>
-        <input ref={picker} type="file" accept=".glb,.png,.jpg,.jpeg,.webp,.mp3,.ogg,.wav" multiple hidden onChange={(e) => { void importFiles([...e.target.files!]); e.target.value = ''; }} />
+        <input ref={picker} type="file" accept=".glb,.png,.jpg,.jpeg,.webp,.mp3,.ogg,.wav,.ttf,.otf,.woff,.woff2" multiple hidden onChange={(e) => { void importFiles([...e.target.files!]); e.target.value = ''; }} />
       </div>
       {project && (
         <div className="files">
@@ -281,6 +283,7 @@ const HINTS: Record<ProjectEntry['kind'], string> = {
   sound: 'Drag onto an object, or double-click to listen',
   model: 'Drag into the viewport, or double-click to place',
   image: 'Drag onto an object, or double-click to put it on the selected one',
+  font: 'Drag onto a text, or double-click to use it for the selected one',
   file: 'Double-click to open in your code editor',
 };
 
@@ -292,7 +295,7 @@ function EntryCard({ entry, active, where, onOpen, onMenu }: CardProps) {
       type="button"
       className={`asset ${kind} ${active ? 'active' : ''}`}
       title={`${path}\n${HINTS[kind]}`}
-      draggable={kind === 'model' || kind === 'image' || kind === 'sound' || kind === 'prefab'}
+      draggable={kind === 'model' || kind === 'image' || kind === 'sound' || kind === 'font' || kind === 'prefab'}
       onDragStart={(e) => { if (ref) e.dataTransfer.setData(kind === 'prefab' ? PREFAB_DRAG_TYPE : ASSET_DRAG_TYPE, ref); }}
       onDoubleClick={onOpen}
       onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); onOpen(); } }}

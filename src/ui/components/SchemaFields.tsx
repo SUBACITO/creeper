@@ -46,7 +46,7 @@ export function SchemaFields({ schema, data, skip, onChange }: Props) {
         </div>
       );
     }
-    if (field.type === 'image' || field.type === 'sound') return <AssetField key={key} kind={field.type} label={field.label} value={value as string} onChange={(url) => onChange(key, url)} />;
+    if (field.type === 'image' || field.type === 'sound' || field.type === 'font') return <AssetField key={key} kind={field.type} label={field.label} value={value as string} onChange={(url) => onChange(key, url)} />;
     return (
       <label className="field" key={key}>
         <span className="field-label">{field.label}</span>
