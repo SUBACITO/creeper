@@ -186,6 +186,15 @@ this.game.renderScale = 0.6;  // fewer pixels: 1 is sharp
 this.game.maxFps = 30;        // saves power; 0 is no limit
 ```
 
+**Static** objects that are copies of each other, such as the walls, trees and lamps of a kit, are drawn in one go for every 40 m of the map. Tick
+*Static* in the Inspector on what does not move; it counts for everything inside the object too, and there is nothing else to do.
+
+- Copies are three or more objects from the same model file, or the same part several times in one model. Objects with a Shape or Material component have a material
+  of their own and are drawn one by one, and so are transparent, mirrored and skinned ones,
+  and meshes of more than 2,000 triangles, where it does not pay.
+- Scripts, rays and colliders work as before. When a script moves an object, hides it or gives it another material, that object is drawn by itself.
+- **Statistics** shows how many draw calls it saves while the game plays.
+
 ## UI
 
 **Object → UI** makes a *Text*, *Button*, *Input*, *Image*, *Bar* (health, loading) or *Panel*. It goes on a **Canvas**, which is made with the first one.

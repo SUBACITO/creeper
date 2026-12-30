@@ -27,6 +27,7 @@ function applyTo(root: Entity, instance: Entity): Entity {
     prefab: null,
     tag: instance.tag !== 'Untagged' ? instance.tag : root.tag,
     layer: instance.layer !== 'Default' ? instance.layer : root.layer,
+    ...(instance.isStatic || !root.isStatic ? {} : { isStatic: true, staticSelfOnly: root.staticSelfOnly }),
     components: merge(root.components, instance.components),
   };
 }

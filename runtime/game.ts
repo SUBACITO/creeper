@@ -1,8 +1,9 @@
-import { Group, HemisphereLight, MathUtils, PerspectiveCamera, TextureLoader, type Light, type Object3D, type Quaternion, Vector3 } from 'three';
+import { Group, HemisphereLight, MathUtils, PerspectiveCamera, TextureLoader, type Light, type Mesh, type Object3D, type Quaternion, Vector3 } from 'three';
 import { ANIMATOR, Animator, animatedPart } from './animator';
 import { AUDIO_SOURCE, Sounds, type LoadSound, type PlayOptions, type Sound } from './audio';
 import { CAMERA, DOLLY_TRACK, aimCamera } from './camera';
 import { CINEMA, CinemaPlayer, type CinemaHost } from './cinema';
+import { Copies } from './copies';
 import { Input } from './input';
 import { LIGHT, Lighting, applyAmbient, enableShadows } from './lights';
 import { Net, type NetSpawn, type NetTransport } from './net';
@@ -28,6 +29,10 @@ export interface SceneEntry {
   readonly visible?: boolean;
   readonly tag?: string;
   readonly layer?: string;
+  /** It stays where it is, and so does what is in it. */
+  readonly static?: boolean;
+  /** Only this object is static, not those in it. */
+  readonly staticSelfOnly?: boolean;
   readonly position?: Triple;
   readonly rotationDeg?: Triple;
   readonly scale?: Triple;
@@ -128,6 +133,7 @@ export class Game {
   private lights: { object: Object3D; data: unknown }[] = [];
   /** For who draws the game: call its `update` before each picture. */
   readonly reflections = new Reflections(this.lighting);
+  private readonly copies = new Copies(this.root, this.reflections);
   private probes: { object: Object3D; data: unknown }[] = [];
   private everywhere: HemisphereLight | null = null;
   /** By the object whose content they paint. */
@@ -383,6 +389,7 @@ export class Game {
     if (this.probes.some((probe) => below.has(probe.object))) {
       this.probes = this.probes.filter((probe) => !below.has(probe.object));
       this.reflections.sync(this.probes);
+      this.copies.regroup();
     }
     for (const [target, painter] of [...this.painters]) {
       if (!below.has(target)) continue;
@@ -448,6 +455,7 @@ export class Game {
         time: this.time,
       });
     }
+    this.copies.follow();
     this.lighting.update(this.camera);
     this.overlay.update(this.camera);
   }
@@ -480,6 +488,7 @@ export class Game {
     this.animators.clear();
     this.effects.clear();
     this.cinemas.clear();
+    this.copies.clear();
     this.lights = [];
     this.lighting.dispose();
     this.probes = [];
@@ -608,6 +617,7 @@ export class Game {
     if (probes.length) {
       this.probes.push(...probes.map(({ object, data }) => ({ object, data })));
       this.reflections.sync(this.probes);
+      this.copies.regroup();
     }
     if (this.engine && solid.length) {
       this.root.updateMatrixWorld(true);
@@ -615,6 +625,7 @@ export class Game {
       // A step here would run the contacts of a game that is already going
       if (root === this.root) this.engine.settle();
     }
+    if (root === this.root) this.copies.add(staticMeshes(present, owned));
     this.net.register(present, instance);
     for (const { object, data } of having(POST_PROCESSING)) this.effects.set(object, readPost(data));
     // The camera in the player of someone else is theirs
@@ -735,6 +746,17 @@ function applyEntry(object: Object3D, entry: SceneEntry): void {
   object.visible = entry.visible !== false;
   object.userData.tag = entry.tag;
   object.userData.layer = entry.layer;
+}
+
+/** The meshes of static objects. Objects in a static one are static too, unless it is so for itself only. */
+function staticMeshes(items: readonly { entry: SceneEntry; object: Object3D }[], owned: ReadonlySet<Object3D>): Set<Mesh> {
+  const found = new Set<Mesh>();
+  const collect = (node: Object3D, selfOnly: boolean) => {
+    if ((node as Mesh).isMesh) found.add(node as Mesh);
+    for (const child of node.children) if (!selfOnly || !owned.has(child)) collect(child, selfOnly);
+  };
+  for (const { entry, object } of items) if (entry.static) collect(object, entry.staticSelfOnly === true);
+  return found;
 }
 
 /** Not in a part the scene file deleted. */

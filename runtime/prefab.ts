@@ -45,6 +45,7 @@ export function expandPrefabs(data: SceneData, prefabs: Prefabs, onError: (messa
         assetUrl: root.assetUrl,
         tag: own.tag && own.tag !== 'Untagged' ? own.tag : root.tag,
         layer: own.layer && own.layer !== 'Default' ? own.layer : root.layer,
+        ...(own.static || !root.static ? {} : { static: true, staticSelfOnly: root.staticSelfOnly }),
         components: mergeComponents(root.components, own.components),
       },
       ...content.objects.flatMap((other) => {
