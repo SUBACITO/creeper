@@ -14,8 +14,8 @@ export const CANVAS_SCHEMA: ComponentSchema = {
   },
 };
 
-const SHOWS_TEXT = ['Text', 'Button', 'Input', 'Bar'];
-const HAS_PICTURE = ['Panel', 'Button', 'Input', 'Image', 'Bar'];
+const SHOWS_TEXT = ['Text', 'Button', 'Input', 'Bar', 'Toggle', 'Dropdown'];
+const HAS_PICTURE = ['Panel', 'Button', 'Input', 'Image', 'Bar', 'Slider', 'Toggle', 'Dropdown'];
 const ANCHORS = [
   'Top Left', 'Top', 'Top Right', 'Left', 'Center', 'Right', 'Bottom Left', 'Bottom', 'Bottom Right', 'Stretch',
   // Across the whole width, then from top to bottom
@@ -36,15 +36,24 @@ export const UI_SCHEMA: ComponentSchema = {
   label: 'UI',
   fields: {
     enabled: { type: 'boolean', label: 'Enabled', default: true },
-    kind: { type: 'select', label: 'Type', default: 'Panel', options: ['Panel', 'Text', 'Button', 'Input', 'Image', 'Bar'] },
-    text: { type: 'text', label: 'Text', default: '', when: { kind: SHOWS_TEXT } },
+    kind: { type: 'select', label: 'Type', default: 'Panel', options: ['Panel', 'Text', 'Button', 'Input', 'Image', 'Bar', 'Slider', 'Toggle', 'Dropdown'] },
+    text: { type: 'text', label: 'Text', default: '', when: { kind: ['Text', 'Button', 'Input', 'Bar', 'Toggle'] } },
+    choices: { type: 'text', label: 'Choices (a, b, c)', default: '', when: { kind: ['Dropdown'] } },
+    choice: { type: 'number', label: 'Chosen, from 0', default: 0, min: 0, step: 1, when: { kind: ['Dropdown'] } },
+    on: { type: 'boolean', label: 'On', default: false, when: { kind: ['Toggle'] } },
     goTo: { type: 'text', label: 'Go to scene', default: '', when: { kind: ['Button'] } },
     placeholder: { type: 'text', label: 'Placeholder', default: '', when: { kind: ['Input'] } },
     maxLength: { type: 'number', label: 'Max length', default: 0, min: 0, step: 1, when: { kind: ['Input'] } },
     secret: { type: 'boolean', label: 'Password', default: false, when: { kind: ['Input'] } },
-    value: { type: 'number', label: 'Value', default: 1, min: 0, max: 1, step: 0.05, when: { kind: ['Bar'] } },
-    barColor: { type: 'color', label: 'Bar color', default: '#4caf50', when: { kind: ['Bar'] } },
-    barImage: { type: 'image', label: 'Bar picture', default: '', when: { kind: ['Bar'] } },
+    value: { type: 'number', label: 'Value', default: 1, step: 0.05, when: { kind: ['Bar', 'Slider'] } },
+    min: { type: 'number', label: 'Least', default: 0, step: 1, when: { kind: ['Slider'] } },
+    max: { type: 'number', label: 'Most', default: 1, step: 1, when: { kind: ['Slider'] } },
+    step: { type: 'number', label: 'Step', default: 0, min: 0, step: 0.1, when: { kind: ['Slider'] } },
+    barColor: { type: 'color', label: 'Bar color', default: '#4caf50', when: { kind: ['Bar', 'Slider', 'Toggle'] } },
+    barImage: { type: 'image', label: 'Bar picture', default: '', when: { kind: ['Bar', 'Slider', 'Toggle', 'Dropdown'] } },
+    knobSize: { type: 'number', label: 'Knob size', default: 28, min: 1, step: 1, when: { kind: ['Slider'] } },
+    knobColor: { type: 'color', label: 'Knob color', default: '#ffffff', when: { kind: ['Slider'] } },
+    knobImage: { type: 'image', label: 'Knob picture', default: '', when: { kind: ['Slider'] } },
     anchor: { type: 'select', label: 'Anchor', default: 'Center', options: ANCHORS },
     x: units('X', 0),
     y: units('Y', 0),
@@ -94,6 +103,7 @@ export const UI_SCHEMA: ComponentSchema = {
     } as const])),
     arrange: { type: 'select', label: 'Arrange', default: 'Free', options: ['Free', 'Column', 'Row', 'Grid'], when: { kind: ['Panel'] } },
     columns: { type: 'number', label: 'Columns', default: 3, min: 1, step: 1, when: { kind: ['Panel'], arrange: ['Grid'] } },
+    scroll: { type: 'select', label: 'Scroll', default: 'Off', options: ['Off', 'Up/down', 'Sideways'], when: { kind: ['Panel'] } },
     gap: { type: 'number', label: 'Gap', default: 12, min: 0, step: 1, when: ARRANGED },
     padding: { type: 'number', label: 'Padding', default: 16, min: 0, step: 1, when: ARRANGED },
     contentX: { type: 'select', label: 'Align', default: 'Center', options: ['Left', 'Center', 'Right'], when: ARRANGED },
@@ -108,6 +118,9 @@ const NEW = {
   Input: { width: 280, height: 48, fontSize: 20, align: 'Left', placeholder: 'Type here', backgroundOpacity: 0.7 },
   Image: { width: 100, height: 100, backgroundOpacity: 0, radius: 0, fit: 'Contain' },
   Bar: { width: 240, height: 24, fontSize: 14, backgroundOpacity: 0.6 },
+  Slider: { width: 240, height: 12, radius: 6, value: 0.5, backgroundOpacity: 0.6 },
+  Toggle: { width: 200, height: 36, text: 'Toggle', fontSize: 20, align: 'Left', on: true, backgroundOpacity: 0.6 },
+  Dropdown: { width: 220, height: 48, fontSize: 20, align: 'Left', choices: 'Low, Medium, High', background: '#202020', backgroundOpacity: 0.9 },
   Panel: { width: 360, height: 280, arrange: 'Column' },
 } as const satisfies Record<string, JsonObject>;
 

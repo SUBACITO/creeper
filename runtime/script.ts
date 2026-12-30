@@ -77,6 +77,9 @@ export class Script {
   /** The player pressed Enter in the Input on this object. */
   onSubmit(_text: string): void {}
 
+  /** The player used what is on this object: a number of a Slider, whether a Toggle is on, or the text chosen in a Dropdown. */
+  onChange(_value: number | boolean | string): void {}
+
   /** When the object is removed or the game stops. */
   destroy(): void {}
 }

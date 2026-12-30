@@ -16,7 +16,7 @@ export const CANVAS_DEFAULTS = {
 
 export const UI_DEFAULTS = {
   enabled: true,
-  kind: 'Panel' as 'Panel' | 'Text' | 'Button' | 'Input' | 'Image' | 'Bar',
+  kind: 'Panel' as 'Panel' | 'Text' | 'Button' | 'Input' | 'Image' | 'Bar' | 'Slider' | 'Toggle' | 'Dropdown',
   anchor: 'Center',
   x: 0,
   y: 0,
@@ -69,7 +69,22 @@ export const UI_DEFAULTS = {
   fit: 'Stretch',
   /** Pixels of the picture that keep their size at each side, for the fit Sliced. */
   slice: 16,
+  /** How full a Bar is, 0 to 1, or where a Slider is, from `min` to `max`. */
   value: 1,
+  min: 0,
+  max: 1,
+  /** A Slider goes in steps of this; 0 is any value. */
+  step: 0,
+  knobSize: 28,
+  knobColor: '#ffffff',
+  /** A picture instead of the round knob. */
+  knobImage: '',
+  /** Whether a Toggle is on. */
+  on: false,
+  /** What a Dropdown offers, with commas or, for texts that have commas, line breaks between them. */
+  choices: '',
+  /** Which one it has, from 0. */
+  choice: 0,
   barColor: '#4caf50',
   /** A picture for the part that is full, instead of the color. */
   barImage: '',
@@ -89,6 +104,8 @@ export const UI_DEFAULTS = {
   /** For passwords: shows dots. */
   secret: false,
   arrange: 'Free',
+  /** Which way a Panel scrolls when it holds more than fits. */
+  scroll: 'Off',
   /** Of a Grid. */
   columns: 3,
   gap: 12,
@@ -152,8 +169,23 @@ export function stretchOf(anchor: string): readonly [boolean, boolean] {
   return [side === undefined || side === 'Top' || side === 'Middle' || side === 'Bottom', side === undefined || side === 'Left' || side === 'Center' || side === 'Right'];
 }
 
+/** Kinds the player uses. */
+const TAKES_CLICKS = new Set(['Button', 'Input', 'Slider', 'Toggle', 'Dropdown']);
+/** A picture on these is all that shows. */
+const PICTURE_ONLY = new Set(['Bar', 'Input', 'Slider', 'Toggle', 'Dropdown']);
+
+/** What a Dropdown offers. */
+export const choicesOf = ({ choices }: Pick<UiValues, 'choices'>): string[] =>
+  choices.split(choices.includes('\n') ? '\n' : ',').map((text) => text.trim()).filter(Boolean);
+
+/** How far a Bar or Slider is, 0 to 1. */
+export function partOf({ kind, value, min, max }: Pick<UiValues, 'kind' | 'value' | 'min' | 'max'>): number {
+  const part = kind === 'Slider' ? (max > min ? (value - min) / (max - min) : 0) : value;
+  return Math.min(Math.max(part, 0), 1);
+}
+
 /** With a picture and no background, the picture is the shape. */
-const isShaped = (v: UiValues, hasPicture: boolean): boolean => hasPicture && (v.fit === 'Sliced' || v.kind === 'Bar' || v.kind === 'Input');
+const isShaped = (v: UiValues, hasPicture: boolean): boolean => hasPicture && (v.fit === 'Sliced' || PICTURE_ONLY.has(v.kind));
 const isSeeThrough = (v: UiValues, hasPicture: boolean): boolean => isShaped(v, hasPicture) || (hasPicture && v.backgroundOpacity <= 0);
 
 const hasShadow = (v: UiValues): boolean => v.boxShadowX !== 0 || v.boxShadowY !== 0 || v.boxShadowBlur > 0;
@@ -183,6 +215,25 @@ function familyOf(href: string): string {
     face.load().catch(() => console.warn(`Could not load the font ${href}`));
   }
   return family;
+}
+
+const NO_TEXT = new Set(['Panel', 'Image', 'Slider']);
+
+/** CSS for how a panel puts what it holds. */
+const ARRANGES = ['display', 'flex-direction', 'gap', 'align-items', 'justify-content', 'justify-items', 'align-content', 'grid-template-columns'];
+
+const isFilled = (v: UiValues): boolean => v.kind === 'Bar' || v.kind === 'Slider' || v.kind === 'Dropdown' || (v.kind === 'Toggle' && v.on);
+
+const CHECK = 'polygon(14% 52%, 25% 41%, 42% 57%, 75% 22%, 86% 33%, 42% 79%)';
+const ARROW = 'polygon(0 25%, 100% 25%, 50% 80%)';
+
+/** The part of the fill that shows. It is cut off, so that a picture is not squeezed. */
+export function clipOf(v: UiValues, hasPicture: boolean): string {
+  if (v.kind === 'Toggle') return hasPicture ? 'none' : CHECK;
+  if (v.kind === 'Dropdown') return hasPicture ? 'none' : ARROW;
+  const rest = 1 - partOf(v);
+  // The middle of the knob stops half of its size before each end
+  return `inset(0 ${v.kind === 'Slider' ? `calc((100% - ${v.knobSize}px) * ${rest} + ${v.knobSize / 2}px)` : `${rest * 100}%`} 0 0)`;
 }
 
 let tints = 0;
@@ -219,7 +270,7 @@ export function styleOf(v: UiValues, placement: Placement, href: string | null =
   const arranged = v.kind === 'Panel' && v.arrange !== 'Free';
   const column = arranged && v.arrange === 'Column';
   // One line to type in is always in the middle
-  const [x, y] = v.kind === 'Panel' ? [v.contentX, v.contentY] : [v.align, v.kind === 'Input' ? 'Middle' : v.alignY];
+  const [x, y] = v.kind === 'Panel' ? [v.contentX, v.contentY] : [v.align, v.kind === 'Input' || v.kind === 'Dropdown' ? 'Middle' : v.alignY];
   // The picture is the shape then, with nothing behind it
   const shaped = isShaped(v, href !== null);
   const box = isSeeThrough(v, href !== null) ? [] : [
@@ -264,7 +315,7 @@ export function styleOf(v: UiValues, placement: Placement, href: string | null =
     'box-shadow': box.join(', ') || 'none',
     overflow: v.kind === 'Bar' && !shaped ? 'hidden' : 'visible',
     // What only shows something lets clicks through to the game
-    'pointer-events': v.kind === 'Button' || v.kind === 'Input' || (v.kind === 'Panel' && v.backgroundOpacity > 0) ? 'auto' : 'none',
+    'pointer-events': TAKES_CLICKS.has(v.kind) || (v.kind === 'Panel' && (v.backgroundOpacity > 0 || v.scroll !== 'Off')) ? 'auto' : 'none',
   };
 }
 
@@ -290,6 +341,15 @@ export class UiElement {
   /** What the player types in. */
   private field: HTMLInputElement | null = null;
   private visible = true;
+  /** What the player uses of a Slider or Dropdown: the browser knows keys, fingers and screen readers. */
+  private control: HTMLInputElement | HTMLSelectElement | null = null;
+  /** The square of a Toggle. */
+  private box: HTMLElement | null = null;
+  /** Holds what is inside a Panel that scrolls. */
+  private content: HTMLElement | null = null;
+  /** What it was made for. */
+  private dressed = '';
+  private display = 'flex';
   private wantsFocus = false;
   private off = false;
   private hovered = false;
@@ -300,7 +360,7 @@ export class UiElement {
   constructor(readonly object: Object3D, public data: unknown, private readonly options: OverlayOptions) {
     this.values = readUi(data);
     if (typeof document === 'undefined') return;
-    const isButton = this.values.kind === 'Button' && !options.editing;
+    const isButton = (this.values.kind === 'Button' || this.values.kind === 'Toggle') && !options.editing;
     this.node = document.createElement(isButton ? 'button' : 'div');
     this.fill = document.createElement('div');
     this.label = document.createElement('span');
@@ -319,7 +379,12 @@ export class UiElement {
     follow('pointerup', () => { this.pressed = false; });
     for (const type of ['pointerleave', 'pointercancel']) follow(type, () => { this.hovered = this.pressed = false; });
     this.node.addEventListener('mousedown', (event) => event.preventDefault());
-    this.node.addEventListener('click', () => { if (!this.off) options.onClick?.(this); });
+    this.node.addEventListener('click', () => {
+      if (this.off) return;
+      if (this.values.kind !== 'Toggle') return options.onClick?.(this);
+      this.change({ on: !this.values.on });
+      options.onChange?.(this);
+    });
   }
 
   /** The HTML element, for what the Inspector does not offer. */
@@ -356,20 +421,48 @@ export class UiElement {
   settle(visible: boolean): void {
     if (this.node && visible !== this.visible) {
       this.visible = visible;
-      this.node.style.display = visible ? (this.values.kind === 'Panel' && this.values.arrange === 'Grid' ? 'grid' : 'flex') : 'none';
+      this.node.style.display = visible ? this.display : 'none';
     }
     if (!this.wantsFocus || !visible) return;
     this.wantsFocus = false;
     this.field?.focus();
   }
 
-  /** How full a Bar is, 0 to 1. */
+  /** How full a Bar is, 0 to 1, or where a Slider is. */
   get value(): number {
     return this.values.value;
   }
 
   set value(value: number) {
     this.change({ value });
+  }
+
+  /** Whether a Toggle is on. */
+  get on(): boolean {
+    return this.values.on;
+  }
+
+  set on(value: boolean) {
+    this.change({ on: value });
+  }
+
+  /** What a Dropdown offers. */
+  get choices(): string[] {
+    return choicesOf(this.values);
+  }
+
+  set choices(texts: readonly string[]) {
+    // The last break says that commas are part of the texts
+    this.change({ choices: texts.map((text) => `${text}\n`).join('') });
+  }
+
+  /** Which of its choices a Dropdown has, from 0. */
+  get choice(): number {
+    return this.values.choice;
+  }
+
+  set choice(index: number) {
+    this.change({ choice: index });
   }
 
   get image(): string {
@@ -389,7 +482,16 @@ export class UiElement {
     this.change({ font: url });
   }
 
-  /** A button that cannot be clicked now. */
+  /** @internal What its children are in. */
+  get container(): HTMLElement | null {
+    return this.scrolls ? this.content : this.node;
+  }
+
+  private get scrolls(): boolean {
+    return this.values.kind === 'Panel' && this.values.scroll !== 'Off';
+  }
+
+  /** Something that cannot be used now. */
   get disabled(): boolean {
     return this.off;
   }
@@ -416,6 +518,65 @@ export class UiElement {
       if (event.key === 'Escape') field.blur();
     });
     this.node!.insertBefore(field, this.label);
+  }
+
+  /** Make the parts that only some kinds have. In the editor an element can become another kind. */
+  private dress(): void {
+    const { kind } = this.values;
+    if (this.scrolls && !this.content) this.node!.insertBefore(this.content = document.createElement('div'), this.label!.nextSibling);
+    if (this.content) this.content.style.display = 'none';
+    if (this.dressed === kind) return;
+    this.dressed = kind;
+    this.control?.remove();
+    this.control = null;
+    this.node!.prepend(this.skin!, this.fill!);
+    this.box?.remove();
+    this.box = null;
+    if (kind === 'Toggle') {
+      this.box = document.createElement('div');
+      this.box.append(this.skin!, this.fill!);
+      this.node!.prepend(this.box);
+      if (!this.options.editing) this.node!.setAttribute('role', 'checkbox');
+    }
+    if (kind !== 'Slider' && kind !== 'Dropdown') return;
+    const control = this.control = document.createElement(kind === 'Slider' ? 'input' : 'select');
+    if (control instanceof HTMLInputElement) control.type = 'range';
+    if (this.options.editing) control.tabIndex = -1;
+    control.addEventListener('input', () => {
+      this.change(kind === 'Slider' ? { value: Number(control.value) } : { choice: (control as HTMLSelectElement).selectedIndex });
+      this.options.onChange?.(this);
+      if (kind === 'Dropdown') control.blur();
+    });
+    // The keys go back to the game
+    if (kind === 'Slider') control.addEventListener('pointerdown', () => window.addEventListener('pointerup', () => control.blur(), { once: true }));
+    control.addEventListener('keydown', (event) => { if ((event as KeyboardEvent).key === 'Escape') control.blur(); });
+    this.node!.insertBefore(control, this.label!.nextSibling);
+  }
+
+  private drawControl(values: UiValues): void {
+    const { control } = this;
+    if (!control) return;
+    control.disabled = this.off;
+    control.setAttribute('aria-label', values.text || this.object.name);
+    Object.assign(control.style, { position: 'absolute', left: '0', width: '100%', cursor: 'pointer', 'pointer-events': this.options.editing ? 'none' : 'auto' });
+    if (control instanceof HTMLSelectElement) {
+      Object.assign(control.style, { top: '0', height: '100%', opacity: '0', font: 'inherit' });
+      const texts = choicesOf(values);
+      if (texts.join('\n') !== [...control.options].map((option) => option.text).join('\n')) control.replaceChildren(...texts.map((text) => new Option(text)));
+      for (const option of control.options) Object.assign(option.style, { display: 'block', font: 'inherit', color: values.textColor, 'background-color': values.background });
+      if (control.selectedIndex !== values.choice) control.selectedIndex = values.choice;
+      return;
+    }
+    const knob = fileHref(values.knobImage, this.options.hrefOf);
+    Object.assign(control.style, { top: '50%', height: `max(100%, ${values.knobSize}px)`, transform: 'translateY(-50%)' });
+    for (const [name, value] of Object.entries({
+      size: `${values.knobSize}px`, color: knob ? 'transparent' : values.knobColor, image: knob ? `url(${JSON.stringify(knob)})` : 'none', radius: knob ? '0' : '50%',
+    })) control.style.setProperty(`--knob-${name}`, value);
+    // A value outside the limits it had before would be cut off
+    control.min = String(values.min);
+    control.max = String(values.max);
+    control.step = values.step > 0 ? String(values.step) : 'any';
+    if (Number(control.value) !== values.value) control.value = String(values.value);
   }
 
   private change(values: Partial<UiValues>): void {
@@ -453,6 +614,7 @@ export class UiElement {
     const { node, skin, fill, label } = this;
     if (!node || !skin || !fill || !label) return;
     const values = inState(this.values, this.state);
+    this.dress();
     const automatic = values.kind !== 'Button' || values.states === 'Automatic';
     if (values.kind === 'Button' && values.states === 'Pictures') {
       for (const url of [values.hoverImage, values.pressedImage, values.disabledImage]) preload(fileHref(url, this.options.hrefOf));
@@ -461,6 +623,29 @@ export class UiElement {
     const picture = fileHref(values.image, this.options.hrefOf);
     const barPicture = fileHref(values.barImage, this.options.hrefOf);
     const style = styleOf(values, this.placement, picture, font && familyOf(font));
+    if (this.scrolls) {
+      // Its picture and frame stay where they are
+      const along = values.scroll === 'Sideways' ? 'x' : 'y';
+      const inner = Object.fromEntries(ARRANGES.map((name) => [name, style[name]!]));
+      // What is centered in too little space would begin above the top, where nobody can scroll to
+      for (const name of ['justify-content', 'align-content', 'align-items']) if (/center|flex-end/.test(inner[name]!)) inner[name] = `safe ${inner[name]}`;
+      this.content!.style.cssText = Object.entries({
+        ...inner, position: 'absolute', inset: style.padding!, [`overflow-${along}`]: 'auto', [`overflow-${along === 'x' ? 'y' : 'x'}`]: 'hidden',
+        'overscroll-behavior': 'contain', 'scrollbar-width': 'thin', 'scrollbar-color': '#ffffff80 transparent',
+      }).map(([name, value]) => `${name}: ${value}`).join('; ');
+      Object.assign(style, { display: 'flex', padding: '0' });
+    }
+    const { box } = this;
+    if (box) {
+      // It is the square that has the look, not the text beside it
+      box.style.cssText = 'display: block; position: relative; flex: none; height: 100%; aspect-ratio: 1';
+      for (const [name, none] of Object.entries({ 'background-color': 'transparent', 'border-radius': '0', 'box-shadow': 'none' })) {
+        box.style.setProperty(name, style[name]!);
+        style[name] = none;
+      }
+      node.setAttribute('aria-checked', String(values.on));
+    }
+    this.display = style.display!;
     for (const [name, value] of Object.entries(style)) node.style.setProperty(name, value);
     if (this.options.editing) node.style.setProperty('pointer-events', values.anchor === 'Stretch' && this.placement === 'free' ? 'none' : 'auto');
     node.style.opacity = this.off && automatic ? '0.5' : '1';
@@ -479,15 +664,21 @@ export class UiElement {
       else field.removeAttribute('maxlength');
       Object.assign(field.style, { position: 'absolute', inset: '0', width: '100%', height: '100%', padding: `0 calc(0.5em + ${values.textPadding}px)`, borderRadius: 'inherit' });
     }
-    const shown = values.kind === 'Input' ? (field ? '' : (values.secret ? '•'.repeat(values.text.length) : values.text) || values.placeholder) : values.text;
-    label.textContent = values.kind === 'Panel' || values.kind === 'Image' ? '' : shown;
+    this.drawControl(values);
+    const shown = values.kind === 'Dropdown' ? choicesOf(values)[values.choice] ?? '' : values.kind === 'Input' ? (field ? '' : (values.secret ? '•'.repeat(values.text.length) : values.text) || values.placeholder) : values.text;
+    label.textContent = NO_TEXT.has(values.kind) ? '' : shown;
     Object.assign(label.style, { position: 'relative', width: values.width > 0 ? '100%' : 'auto', whiteSpace: values.width > 0 ? 'pre-wrap' : 'pre', display: label.textContent ? 'block' : 'none', pointerEvents: 'none', padding: values.kind === 'Input' ? `0 calc(0.5em + ${values.textPadding}px)` : `${values.textPadding}px`, opacity: values.kind === 'Input' && !values.text ? '0.6' : '1' });
+    if (box) Object.assign(label.style, { flex: '1 1 0', width: 'auto', 'padding-left': `calc(0.5em + ${values.textPadding}px)` });
+    if (values.kind === 'Dropdown') Object.assign(label.style, { padding: `0 ${values.fontSize * 1.5}px 0 calc(0.5em + ${values.textPadding}px)`, overflow: 'hidden', 'white-space': 'pre', 'text-overflow': 'ellipsis' });
     for (const part of [label, field]) for (const name of LETTERS) part?.style.setProperty(name, 'inherit');
     Object.assign(fill.style, {
-      ...LAYER, display: values.kind === 'Bar' ? 'block' : 'none', 'background-color': barPicture ? 'transparent' : values.barColor,
-      // Cut off, so that a picture is not squeezed
-      'clip-path': `inset(0 ${(1 - Math.min(Math.max(values.value, 0), 1)) * 100}% 0 0)`, ...pictureStyle(values, barPicture),
+      ...LAYER, display: isFilled(values) ? 'block' : 'none', 'background-color': barPicture ? 'transparent' : values.barColor,
+      'clip-path': clipOf(values, barPicture !== null), 'border-radius': values.kind === 'Slider' ? 'inherit' : '0', ...pictureStyle(values, barPicture),
     });
+    if (values.kind === 'Dropdown') {
+      const side = values.fontSize * 0.6;
+      Object.assign(fill.style, { inset: `calc(50% - ${side / 2}px) ${side}px auto auto`, width: `${side}px`, height: `${side}px`, 'background-color': barPicture ? 'transparent' : values.textColor });
+    }
     Object.assign(skin.style, { ...LAYER, display: picture ? 'block' : 'none', 'border-radius': 'inherit', ...pictureStyle(values, picture), filter: [picture && this.tinted(values.tint), picture && shadowOf(values)].filter(Boolean).join(' ') || 'none' });
   }
 }
@@ -521,6 +712,8 @@ export interface OverlayOptions {
   onClick?(element: UiElement): void;
   /** The player typed. */
   onInput?(element: UiElement): void;
+  /** The player moved a Slider, clicked a Toggle or chose from a Dropdown. */
+  onChange?(element: UiElement): void;
   /** The player pressed Enter in it. */
   onSubmit?(element: UiElement): void;
   /** Everything can be picked with the mouse, and buttons do nothing. */
@@ -533,8 +726,11 @@ const STYLE = `
 .creeper-ui button:hover { filter: brightness(1.2); }
 .creeper-ui button:active { filter: brightness(0.85); }
 .creeper-ui button:disabled { cursor: default; filter: none; }
-.creeper-ui input { cursor: text; user-select: text; -webkit-user-select: text; }
-.creeper-ui input:focus { outline: 2px solid currentColor; }
+.creeper-ui *:has(> input[type=range]:focus-visible), .creeper-ui *:has(> select:focus-visible) { outline: 3px solid #fff; outline-offset: 2px; }
+.creeper-ui input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: var(--knob-size); height: var(--knob-size); border-radius: var(--knob-radius); background: var(--knob-image) center / contain no-repeat var(--knob-color); }
+.creeper-ui input[type=range]::-moz-range-thumb { border: 0; width: var(--knob-size); height: var(--knob-size); border-radius: var(--knob-radius); background: var(--knob-image) center / contain no-repeat var(--knob-color); }
+.creeper-ui input:not([type=range]) { cursor: text; user-select: text; -webkit-user-select: text; }
+.creeper-ui input:not([type=range]):focus { outline: 2px solid currentColor; }
 .creeper-ui input::placeholder { color: inherit; opacity: 0.6; }
 .creeper-ui button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
 `;
@@ -622,10 +818,10 @@ export class Overlay {
       const arranged = parent?.values.kind === 'Panel' && parent.values.arrange !== 'Free';
       element.placement = arranged ? 'row' : 'free';
       element.draw();
-      const container = parent?.node ?? (element.canvas ?? this.stage).node;
+      const container = parent?.container ?? (element.canvas ?? this.stage).node;
       if (!container || !element.node) continue;
       // Moving a node that is in place already would take the focus from a button
-      const place = next.has(container) ? next.get(container)! : parent ? parent.label!.nextSibling : container.firstChild;
+      const place = next.has(container) ? next.get(container)! : parent && container === parent.node ? parent.label!.nextSibling : container.firstChild;
       if (place !== element.node) container.insertBefore(element.node, place);
       next.set(container, element.node.nextSibling);
     }
