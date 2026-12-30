@@ -8,6 +8,7 @@ import { Input } from './input';
 import { LIGHT, Lighting, applyAmbient, enableShadows } from './lights';
 import { Net, type NetSpawn, type NetTransport } from './net';
 import { MATERIAL, Painter, type LoadTexture, type Painting } from './materials';
+import { PARTICLES, Particles, type ParticleSystem } from './particles';
 import { FIXED_STEP, Physics, needsPhysics, type ContactKind } from './physics';
 import { POST_PROCESSING, readPost, type PostEffects } from './post';
 import { expandPrefabs, type Prefabs } from './prefab';
@@ -135,6 +136,8 @@ export class Game {
   readonly reflections = new Reflections(this.lighting);
   private readonly copies = new Copies(this.root, this.reflections);
   private probes: { object: Object3D; data: unknown }[] = [];
+  private emitters: { object: Object3D; data: unknown }[] = [];
+  private readonly particleSystems: Particles;
   private everywhere: HemisphereLight | null = null;
   /** By the object whose content they paint. */
   private readonly painters = new Map<Object3D, Painter>();
@@ -173,6 +176,10 @@ export class Game {
       onInput: ({ object, text }) => this.each((script) => { if (script.object === object) return script.onInput(text); }),
       onSubmit: ({ object, text }) => this.each((script) => { if (script.object === object) return script.onSubmit(text); }),
     });
+    this.particleSystems = new Particles({
+      loadTexture: options.loadTexture ?? ((url) => new TextureLoader().loadAsync(url)),
+      onError: (message, error) => this.report(message, error),
+    });
     this.title = options.title ?? 'game';
     this.sceneName = options.scene ?? '';
     this.net = new Net(this, options.net);
@@ -210,6 +217,11 @@ export class Game {
   /** The Reflection Probe of an object, or null. Its `render()` takes the picture again. */
   reflectionProbe(object: Object3D): ReflectionProbe | null {
     return this.reflections.of(object);
+  }
+
+  /** The Particle System of an object, or null. */
+  particles(object: Object3D): ParticleSystem | null {
+    return this.particleSystems.of(object);
   }
 
   /** The sound of an object with an Audio Source, or null. */
@@ -391,6 +403,10 @@ export class Game {
       this.reflections.sync(this.probes);
       this.copies.regroup();
     }
+    if (this.emitters.some((emitter) => below.has(emitter.object))) {
+      this.emitters = this.emitters.filter((emitter) => !below.has(emitter.object));
+      this.particleSystems.sync(this.emitters);
+    }
     for (const [target, painter] of [...this.painters]) {
       if (!below.has(target)) continue;
       this.painters.delete(target);
@@ -455,6 +471,7 @@ export class Game {
         time: this.time,
       });
     }
+    this.particleSystems.update(dt);
     this.copies.follow();
     this.lighting.update(this.camera);
     this.overlay.update(this.camera);
@@ -488,6 +505,8 @@ export class Game {
     this.animators.clear();
     this.effects.clear();
     this.cinemas.clear();
+    this.emitters = [];
+    this.particleSystems.sync([]);
     this.copies.clear();
     this.lights = [];
     this.lighting.dispose();
@@ -618,6 +637,12 @@ export class Game {
       this.probes.push(...probes.map(({ object, data }) => ({ object, data })));
       this.reflections.sync(this.probes);
       this.copies.regroup();
+    }
+    const emitters = having(PARTICLES);
+    if (emitters.length) {
+      this.emitters.push(...emitters.map(({ object, data }) => ({ object, data })));
+      this.root.add(this.particleSystems.root);
+      for (const system of this.particleSystems.sync(this.emitters)) if (system.values.playOnStart) system.play();
     }
     if (this.engine && solid.length) {
       this.root.updateMatrixWorld(true);

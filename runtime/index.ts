@@ -10,6 +10,7 @@ export { ReplayRecorder, applyReplayFrame, type ReplayCameraPose, type ReplayCli
 export { Input } from './input';
 export { LIGHT, Lighting, applyAmbient, enableShadows } from './lights';
 export { PROBE_DEFAULTS, PROBE_REFRESH, PROBE_RESOLUTIONS, REFLECTION_PROBE, Reflections, type ReflectionProbe } from './reflections';
+export { PARTICLES, PARTICLE_BLENDING, PARTICLE_DEFAULTS, PARTICLE_LOOKS, PARTICLE_SHAPES, Particles, type ColorStop, type CurvePoint, type ParticleSystem, type ParticleValues } from './particles';
 export { MATERIAL, Painter, type LoadTexture, type Painting } from './materials';
 export { SHAPE, createShape, shapeNames, updateShape } from './shapes';
 export { FIXED_STEP, type Body, type Character, type Physics, type RayHit } from './physics';

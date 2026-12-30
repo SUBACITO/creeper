@@ -1,4 +1,4 @@
-import { CAMERA, CANVAS, DOLLY_TRACK, LIGHT, Lighting, MATERIAL, Overlay, Painter, REFLECTION_PROBE, Reflections, SHAPE, UI, createShape, updateShape, type LoadTexture, type Painting } from 'creeper';
+import { CAMERA, CANVAS, DOLLY_TRACK, LIGHT, Lighting, MATERIAL, Overlay, PARTICLES, Painter, Particles, REFLECTION_PROBE, Reflections, SHAPE, UI, createShape, updateShape, type LoadTexture, type Painting } from 'creeper';
 import { Box3, Group, InstancedMesh, MathUtils, Matrix4, Mesh, type Object3D } from 'three';
 import type { Json } from '../../domain/json';
 import { expandPrefabs, instanceIdOf, type Prefabs } from '../../domain/prefab';
@@ -67,12 +67,19 @@ export class SceneMirror {
   readonly lighting = new Lighting();
   readonly reflections = new Reflections(this.lighting);
   readonly overlay: Overlay;
+  private readonly particles: Particles;
   private readonly painter: Painter;
   private selected: ReadonlySet<EntityId> = new Set();
   private readonly reported = new Set<string>();
 
   constructor(private readonly sources: MirrorSources) {
     this.overlay = new Overlay({ editing: true, hrefOf: sources.hrefOf });
+    this.particles = new Particles({
+      loadTexture: sources.loadTexture,
+      onChange: () => sources.onChange(),
+      onError: (message, error) => this.reportOnce(`${message}: ${error instanceof Error ? error.message : 'the file cannot be read'}`),
+    });
+    this.root.add(this.particles.root);
     this.painter = new Painter({
       loadTexture: sources.loadTexture,
       onChange: () => sources.onChange(),
@@ -103,6 +110,7 @@ export class SceneMirror {
   private dress(): void {
     const lights: { object: Object3D; data: Json }[] = [];
     const probes: { object: Object3D; data: Json }[] = [];
+    const emitters: { object: Object3D; data: Json }[] = [];
     const paintings: Painting[] = [];
     const interfaces: { object: Object3D; data: Json }[] = [];
     const canvases: { object: Object3D; data: Json }[] = [];
@@ -111,6 +119,7 @@ export class SceneMirror {
       if (!object) return;
       if (LIGHT in components) lights.push({ object, data: components[LIGHT]! });
       if (REFLECTION_PROBE in components) probes.push({ object, data: components[REFLECTION_PROBE]! });
+      if (PARTICLES in components) emitters.push({ object, data: components[PARTICLES]! });
       if (CANVAS in components) canvases.push({ object, data: components[CANVAS]! });
       if (UI in components) interfaces.push({ object, data: components[UI]! });
       if (MATERIAL in components) paintings.push({ object, data: components[MATERIAL]!, fromFile: kind !== 'group' });
@@ -123,6 +132,7 @@ export class SceneMirror {
     if (this.scene) for (const entity of childrenOf(this.scene, null)) visit(entity);
     this.lighting.sync(lights);
     this.reflections.sync(probes);
+    this.particles.sync(emitters);
     this.overlay.sync(interfaces, canvases);
     void this.painter.sync(paintings, (node) => {
       const owner = this.nodes.get(node.userData.entityId as EntityId);
@@ -155,6 +165,14 @@ export class SceneMirror {
     }
   }
 
+  /** Particles of what is selected move. Returns whether there are any. */
+  animate(dt: number): boolean {
+    return this.particles.preview(dt, (object) => {
+      const id = object.userData.entityId as EntityId | undefined;
+      return id !== undefined && this.selected.has(instanceIdOf(id));
+    });
+  }
+
   private showOutlines({ entity, decorations }: MirrorNode): void {
     const selected = this.selected.has(instanceIdOf(entity.id));
     const shown = selected || (entity.kind === 'group' && !(SHAPE in entity.components));
@@ -162,7 +180,7 @@ export class SceneMirror {
       const schema = this.project?.components[type];
       if (!object || !schema) continue;
       if (hasSize(schema)) object.visible = shown;
-      if (schema.gizmo === 'light' || schema.gizmo === 'probe') object.traverse((part) => { if (part.userData.selectedOnly) part.visible = selected; });
+      if (schema.gizmo === 'light' || schema.gizmo === 'probe' || schema.gizmo === 'emitter') object.traverse((part) => { if (part.userData.selectedOnly) part.visible = selected; });
     }
   }
 

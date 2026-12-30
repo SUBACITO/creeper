@@ -5,6 +5,7 @@ import {
 } from './cinema';
 import { LIGHT_COMPONENT, LIGHT_SCHEMA, MATERIAL_COMPONENT, MATERIAL_SCHEMA, PROBE_COMPONENT, PROBE_SCHEMA } from './looks';
 import { NETWORK_SCHEMAS } from './net';
+import { PARTICLES_COMPONENT, PARTICLES_SCHEMA } from './particles';
 import { PHYSICS } from './physics';
 import type { ComponentSchema, FieldSchema } from './schema';
 import { SHAPE_COMPONENT, SHAPE_SCHEMA } from './shapes';
@@ -73,6 +74,7 @@ export const BUILT_IN: Readonly<Record<string, ComponentSchema>> = {
   [MATERIAL_COMPONENT]: MATERIAL_SCHEMA,
   [LIGHT_COMPONENT]: LIGHT_SCHEMA,
   [PROBE_COMPONENT]: PROBE_SCHEMA,
+  [PARTICLES_COMPONENT]: PARTICLES_SCHEMA,
   [CAMERA_COMPONENT]: CAMERA_SCHEMA,
   [POST_COMPONENT]: POST_SCHEMA,
   [CINEMA_COMPONENT]: CINEMA_SCHEMA,
