@@ -1,7 +1,7 @@
 export { createGame, scriptsFrom, type Game, type GameOptions, type SceneData, type SceneEntry, type SpawnOptions } from './game';
 export { ANIMATOR, animatedPart, type Animator } from './animator';
 export { AUDIO_SOURCE, type LoadSound, type PlayOptions, type Sound } from './audio';
-export { CANVAS, CANVAS_DEFAULTS, Overlay, UI, UI_DEFAULTS, readUi, styleOf, type UiElement } from './ui';
+export { CANVAS, CANVAS_DEFAULTS, Overlay, UI, UI_DEFAULTS, readUi, stretchOf, styleOf, type UiElement } from './ui';
 export { expandPrefabs, type Prefabs } from './prefab';
 export { CAMERA, DOLLY_TRACK, aimCamera, applyCameraPose, blendCameraPose, computeCameraPose, lensFov, sampleSpline, type CameraContext, type CameraOverride } from './camera';
 export { POST_DEFAULTS, POST_PROCESSING, PostProcessor, TONE_MAPPINGS, readPost, type PostEffects } from './post';

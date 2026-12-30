@@ -228,8 +228,10 @@ from there. A width or height of 0 fits the text.
 A canvas in *Screen* space covers the screen. *Short side* is how many units the shorter side of any screen counts, so the layout grows and shrinks with it.
 One in *World* space stays at the place of its object. With several, the one with the higher *Order* is in front. Hide a canvas to hide all that is on it.
 
-- **Create inside** a Panel puts elements in it. *Arrange* lines them up in a column or row, as in a menu; *Free* leaves them where you drag them.
-  The anchor *Stretch* fills the whole canvas or panel.
+- **Create inside** a Panel puts elements in it. *Arrange* lines them up in a column or row, as in a menu, or in a grid with so many *Columns*, as in a bag;
+  *Free* leaves them where you drag them.
+- The anchor *Stretch* fills the whole canvas or panel. *Stretch Top*, *Middle* and *Bottom* fill the width, for a bar along the top; *Stretch Left*, *Center* and
+  *Right* fill the height. *Space left*, *right*, *above* and *below* keep them off the sides. *Rotation* turns an element, in degrees.
 - *Go to scene* of a Button opens that scene, without a script.
 - An *Input* is for typing: a name, a chat. *Password* shows dots. A script on it hears `onInput(text)` and, on Enter, `onSubmit(text)`. From
   elsewhere, `this.game.ui(object)` has `text`, `focus()`, `blur()` and `focused`. The keys do not reach the game while the player types.
@@ -238,11 +240,15 @@ One in *World* space stays at the place of its object. With several, the one wit
   see-through parts and choose it in the Inspector, or drag it onto the element. *Picture fit* **Sliced** keeps the corners as they are and stretches the rest, so one
   small picture suits every size; *Corner size* is how many of its pixels belong to a corner. Sliced, and on a Bar or Input, only the picture shows: no
   background and no round corners.
+- *Picture tint* multiplies the picture with a color: draw it white once, and use it in every color.
+- *Border and shadow* go around the background. When a picture is all that shows, the shadow has the shape of the picture and there is no border.
+- *Under the mouse*, a Button gets lighter and darker. With *Colors* or *Pictures* you choose how it looks hovered, pressed and disabled; the colors tint the
+  picture when that is all that shows.
 - *Font* takes a `.ttf`, `.otf` or `.woff2` file: import it, then choose it in the Inspector or drag it onto the text. *Default* is the font of the
   player's device. Letters that the file does not have come from there too, so check that yours has Vietnamese. *Bold* and *Italic* are drawn from
   the file you chose; for the real ones choose the file of that style.
 - *Align* and *Align up/down* put the text in its element, which shows once that has a width and a height. *Text details* has padding, spacing, an
-  outline and a shadow. A Panel with a Column or Row has the same two for all it holds.
+  outline and a shadow. A Panel that arranges has the same two for all it holds.
 - Panels with a background keep clicks away from the game; other elements let them through, except buttons.
 
 ```ts

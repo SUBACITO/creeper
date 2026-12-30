@@ -1,4 +1,4 @@
-import { fileHref, pictureStyle } from '../runtime/ui';
+import { fileHref, inState, pictureStyle } from '../runtime/ui';
 import { expect, test } from 'bun:test';
 import { CANVAS_DEFAULTS, Script, UI_DEFAULTS, createGame, readUi, styleOf, type SceneData } from 'creeper';
 import { createDefaults, isFieldShown } from '../src/domain/schema';
@@ -19,7 +19,7 @@ test('an element keeps to its anchor', () => {
   expect(place('Top Left')).toEqual(['calc(0% + 10px)', 'calc(0% + -20px)', 'translate(0%, 0%)', '200px'].map((s) => s.replace('translate(0%, 0%)', `translate(${-0}%, ${-0}%)`)));
   expect(place('Bottom')).toEqual(['calc(50% + 10px)', 'calc(100% + -20px)', 'translate(-50%, -100%)', '200px']);
   expect(place('Right').slice(0, 3)).toEqual(['calc(100% + 10px)', 'calc(50% + -20px)', 'translate(-100%, -50%)']);
-  expect(place('Stretch')).toEqual(['0', '0', 'none', '100%']);
+  expect(place('Stretch')).toEqual(['0px', '0px', 'none', 'calc(100% - 0px)']);
   expect(place('Bottom', 'row').slice(0, 3)).toEqual(['auto', 'auto', 'none']);
 });
 
@@ -95,4 +95,39 @@ test('a picture is the shape of an element, and keeps its corners when sliced', 
   expect(shape({ kind: 'Button', image: '/models/a.png' })).toEqual(['#102030ff', '8px']);
   expect(pictureStyle({ fit: 'Sliced', slice: 12 }, '/a.png')).toMatchObject({ 'background-image': 'none', 'border-image': 'url("/a.png") 12 fill / round(12px * var(--scale, 1), 1px) stretch' });
   expect(pictureStyle({ fit: 'Contain', slice: 12 }, '/a.png')).toMatchObject({ 'background-image': 'url("/a.png")', 'background-size': 'contain', 'border-image': 'none' });
+});
+
+test('an element stretches one way and leaves space at the sides', () => {
+  const place = (data: object) => { const { left, top, transform, width, height } = styleOf(readUi({ x: 5, y: 7, left: 10, right: 20, top: 30, bottom: 40, ...data }), 'free'); return [left, top, transform, width, height]; };
+  expect(place({ anchor: 'Stretch' })).toEqual(['10px', '30px', 'none', 'calc(100% - 30px)', 'calc(100% - 70px)']);
+  expect(place({ anchor: 'Stretch Bottom' })).toEqual(['10px', 'calc(100% + 7px)', 'translate(0%, -100%)', 'calc(100% - 30px)', '60px']);
+  expect(place({ anchor: 'Stretch Middle' })[1]).toBe('calc(50% + 7px)');
+  expect(place({ anchor: 'Stretch Right', rotation: 90 })).toEqual(['calc(100% + 5px)', '30px', 'translate(-100%, 0%) rotate(90deg)', '200px', 'calc(100% - 70px)']);
+  // In a column its panel says where it is
+  expect(styleOf(readUi({ anchor: 'Stretch Top' }), 'row')).toMatchObject({ width: '200px', transform: 'none' });
+  expect(isFieldShown(UI_SCHEMA, { anchor: 'Stretch Top' }, 'left')).toBe(true);
+  expect(isFieldShown(UI_SCHEMA, { anchor: 'Stretch Top' }, 'bottom')).toBe(false);
+});
+
+test('a panel arranges in a grid', () => {
+  expect(styleOf(readUi({ kind: 'Panel', arrange: 'Grid', columns: 4, contentX: 'Left', contentY: 'Top' }), 'free'))
+    .toMatchObject({ display: 'grid', 'grid-template-columns': 'repeat(4, max-content)', 'justify-content': 'flex-start', 'align-content': 'flex-start', gap: '12px' });
+  expect(styleOf(readUi({ kind: 'Panel', arrange: 'Row' }), 'free').display).toBe('flex');
+});
+
+test('a border and shadow are around the background, not around a picture that is the shape', () => {
+  const box = (data: object) => styleOf(readUi({ border: 2, borderColor: '#ff0000', boxShadowY: 4, ...data }), 'free')['box-shadow'];
+  expect(box({ kind: 'Panel' })).toBe('0 0 0 2px #ff0000, 0px 4px 0px 2px #00000080');
+  expect(box({ kind: 'Panel', border: 0, boxShadowY: 0 })).toBe('none');
+  expect(box({ kind: 'Image', image: '/a.png', backgroundOpacity: 0 })).toBe('none');
+  expect(box({ kind: 'Panel', image: '/a.png', fit: 'Sliced' })).toBe('none');
+});
+
+test('a button has its own look while it is hovered, pressed or disabled', () => {
+  const button = readUi({ kind: 'Button', background: '#111111', image: '', hoverColor: '#222222', pressedImage: '/down.png' });
+  expect(inState(button, 'hover')).toBe(button);
+  expect(inState({ ...button, states: 'Colors' }, 'hover')).toMatchObject({ background: '#222222', tint: '#ffffff' });
+  expect(inState({ ...button, states: 'Colors', image: '/a.png', fit: 'Sliced' }, 'hover')).toMatchObject({ background: '#111111', tint: '#222222' });
+  const pictures = { ...button, states: 'Pictures', image: '/a.png' };
+  expect((['normal', 'hover', 'pressed'] as const).map((state) => inState(pictures, state).image)).toEqual(['/a.png', '/a.png', '/down.png']);
 });
