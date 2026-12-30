@@ -15,6 +15,7 @@ const fieldSchema = z.discriminatedUnion('type', [
   z.strictObject({ ...base, type: z.literal('text'), default: z.string() }),
   z.strictObject({ ...base, type: z.literal('image'), default: z.string() }),
   z.strictObject({ ...base, type: z.literal('sound'), default: z.string() }),
+  z.strictObject({ ...base, type: z.literal('font'), default: z.string() }),
   z.strictObject({ ...base, type: z.literal('color'), default: z.string().regex(/^#[0-9a-f]{6}$/i) }),
   z.strictObject({ ...base, type: z.literal('select'), default: z.string(), options: z.array(z.string()).min(1) }),
 ]);

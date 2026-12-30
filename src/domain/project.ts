@@ -58,7 +58,14 @@ export const isImage = (file: string): boolean => /\.(png|jpe?g|webp)$/i.test(fi
 /** Sounds every browser can play. */
 export const isSound = (file: string): boolean => /\.(mp3|ogg|wav)$/i.test(file);
 
-/** A model, picture or sound. */
+/** Fonts every browser can show. */
+export const isFont = (file: string): boolean => /\.(ttf|otf|woff2?)$/i.test(file);
+
+/** What a file that scenes can use is. */
+export const assetKind = (file: string): 'image' | 'sound' | 'font' | 'model' | null =>
+  isImage(file) ? 'image' : isSound(file) ? 'sound' : isFont(file) ? 'font' : /\.(glb|gltf)$/i.test(file) ? 'model' : null;
+
+/** A model, picture, sound or font. */
 export interface Asset {
   /** URL as the game and the scene files spell it, e.g. `/models/tree.glb`. */
   readonly url: string;
@@ -84,8 +91,8 @@ export interface BuiltGame {
 export interface ProjectEntry {
   /** Relative to the project, with `/`. */
   readonly path: string;
-  readonly kind: 'folder' | 'scene' | 'prefab' | 'script' | 'model' | 'image' | 'sound' | 'file';
-  /** Name of the scene, prefab or script, or URL of the model, picture or sound. */
+  readonly kind: 'folder' | 'scene' | 'prefab' | 'script' | 'model' | 'image' | 'sound' | 'font' | 'file';
+  /** Name of the scene, prefab or script, or URL of the model, picture, sound or font. */
   readonly ref: string | null;
   readonly size: number;
 }

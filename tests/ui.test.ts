@@ -1,4 +1,4 @@
-import { pictureHref } from '../runtime/ui';
+import { fileHref, pictureStyle } from '../runtime/ui';
 import { expect, test } from 'bun:test';
 import { CANVAS_DEFAULTS, Script, UI_DEFAULTS, createGame, readUi, styleOf, type SceneData } from 'creeper';
 import { createDefaults, isFieldShown } from '../src/domain/schema';
@@ -61,7 +61,38 @@ test('scripts change the UI, removed objects lose theirs, and a pause stops time
 
 test('a picture that a script drew is shown as it is, a file goes through the project', () => {
   const inProject = (url: string) => (url === '/models/a.png' ? '/files/a.png' : null);
-  expect(['data:image/png;base64,AA', 'blob:http://x/1', '/models/a.png', '/gone.png', ''].map((url) => pictureHref(url, inProject)))
+  expect(['data:image/png;base64,AA', 'blob:http://x/1', '/models/a.png', '/gone.png', ''].map((url) => fileHref(url, inProject)))
     .toEqual(['data:image/png;base64,AA', 'blob:http://x/1', '/files/a.png', null, null]);
-  expect(pictureHref('/models/a.png')).toBe('/models/a.png');
+  expect(fileHref('/models/a.png')).toBe('/models/a.png');
+});
+
+test('text goes to any side of its element, and a panel puts what it holds there', () => {
+  const flex = (data: object) => { const style = styleOf(readUi(data), 'free'); return [style['flex-direction'], style['justify-content'], style['align-items']]; };
+  expect(flex({ kind: 'Text' })).toEqual(['row', 'center', 'center']);
+  expect(flex({ kind: 'Text', align: 'Right', alignY: 'Top' })).toEqual(['row', 'flex-end', 'flex-start']);
+  expect(flex({ kind: 'Input', align: 'Left', alignY: 'Bottom' })).toEqual(['row', 'flex-start', 'center']);
+  expect(flex({ kind: 'Panel', arrange: 'Column', contentX: 'Left', contentY: 'Bottom' })).toEqual(['column', 'flex-end', 'flex-start']);
+  expect(flex({ kind: 'Panel', arrange: 'Row', contentX: 'Left', contentY: 'Bottom' })).toEqual(['row', 'flex-start', 'flex-end']);
+  // What scenes from before had: the text settings of a panel did nothing
+  expect(flex({ kind: 'Panel', arrange: 'Column', align: 'Left' })).toEqual(['column', 'center', 'center']);
+});
+
+test('letters have a font, spacing, outline and shadow', () => {
+  const plain = styleOf(readUi({ kind: 'Text' }), 'free');
+  expect(plain).toMatchObject({ font: '400 24px/1.25 system-ui, sans-serif', 'letter-spacing': '0px', 'text-shadow': 'none', '-webkit-text-stroke': '0px #000000' });
+  const style = styleOf(readUi({ kind: 'Text', bold: true, italic: true, lineHeight: 1, letterSpacing: 2, outline: 1.5, outlineColor: '#ff0000', shadowY: 3, shadowColor: '#0000ff' }), 'free', null, 'title');
+  expect(style).toMatchObject({ font: 'italic 700 24px/1 title, system-ui, sans-serif', 'letter-spacing': '2px', 'text-shadow': '0px 3px 0px #0000ff', '-webkit-text-stroke': '3px #ff0000' });
+  expect(isFieldShown(UI_SCHEMA, createUi('Panel'), 'font')).toBe(false);
+});
+
+test('a picture is the shape of an element, and keeps its corners when sliced', () => {
+  const style = (data: object) => styleOf(readUi({ background: '#102030', backgroundOpacity: 1, radius: 8, ...data }), 'free');
+  const shape = (data: object) => [style(data)['background-color'], style(data)['border-radius']];
+  expect(shape({ kind: 'Bar' })).toEqual(['#102030ff', '8px']);
+  expect(shape({ kind: 'Bar', image: '/models/a.png' })).toEqual(['transparent', '0']);
+  expect(shape({ kind: 'Button', image: '/models/a.png', fit: 'Sliced' })).toEqual(['transparent', '0']);
+  // As in scenes from before
+  expect(shape({ kind: 'Button', image: '/models/a.png' })).toEqual(['#102030ff', '8px']);
+  expect(pictureStyle({ fit: 'Sliced', slice: 12 }, '/a.png')).toMatchObject({ 'background-image': 'none', 'border-image': 'url("/a.png") 12 fill / round(12px * var(--scale, 1), 1px) stretch' });
+  expect(pictureStyle({ fit: 'Contain', slice: 12 }, '/a.png')).toMatchObject({ 'background-image': 'url("/a.png")', 'background-size': 'contain', 'border-image': 'none' });
 });

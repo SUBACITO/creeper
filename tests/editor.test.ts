@@ -297,6 +297,11 @@ test('lights point down, and a picture on a shape keeps how rough it is', () => 
   editor.setComponentField('Material', 'tilingX', 4);
   editor.setTexture(id, '/b.png');
   expect(get(id).components.Material).toMatchObject({ texture: '/b.png', tilingX: 4 });
+  editor.createUi('Button');
+  const button = editor.state.selection[0]!;
+  editor.setTexture(button, '/a.png');
+  expect(get(button).components).toMatchObject({ UI: { kind: 'Button', image: '/a.png' } });
+  expect(get(button).components.Material).toBeUndefined();
 });
 
 test('the files of the project are listed, and again after a change', async () => {

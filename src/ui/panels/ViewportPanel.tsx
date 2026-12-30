@@ -4,7 +4,8 @@ import { CommandButton } from '../components/CommandButton';
 import { useDevice } from '../components/DevicePicker';
 import { Statistics } from '../components/Statistics';
 import { aspectRatioValue } from '../../domain/cinema';
-import { isImage, isSound } from '../../domain/project';
+import { assetKind } from '../../domain/project';
+import { UI_COMPONENT } from '../../domain/ui';
 import { ASSET_DRAG_TYPE, PREFAB_DRAG_TYPE } from '../components/AssetPicture';
 import { openPanel } from '../openPanel';
 import { useEditorState, useServices } from '../services';
@@ -44,14 +45,19 @@ export function ViewportPanel() {
     const files = [...event.dataTransfer.files];
     const point = viewport.pointAt(clientX, clientY);
     const target = viewport.entityAt(clientX, clientY);
+    const ui = viewport.uiAt(event.target);
     const prefab = event.dataTransfer.getData(PREFAB_DRAG_TYPE);
     if (prefab) return editor.placePrefab(prefab, point);
     const asset = editor.state.assets.find((a) => a.url === url);
     for (const item of asset ? [asset] : await editor.importAssets(files)) {
-      if (isSound(item.url)) {
-        if (target) editor.setSound(target, item.url);
-      } else if (!isImage(item.url)) await editor.placeModel(item, point);
-      else if (target) editor.setTexture(target, item.url);
+      switch (assetKind(item.url)) {
+        case 'model': await editor.placeModel(item, point); break;
+        case 'sound': if (target) editor.setSound(target, item.url); break;
+        case 'image': if (ui ?? target) editor.setTexture((ui ?? target)!, item.url); break;
+        case 'font':
+          if (ui) editor.select([ui]);
+          editor.setComponentField(UI_COMPONENT, 'font', item.url);
+      }
     }
   };
 

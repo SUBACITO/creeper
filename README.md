@@ -31,7 +31,7 @@ my-game/
 ├── creeper.json     Settings of the project, see below
 ├── scenes/          *.scene.json
 ├── prefabs/         *.prefab.json
-├── models/          .glb files, pictures and sounds
+├── models/          .glb files, pictures, sounds and fonts
 ├── scripts/         Script components
 ├── tsconfig.json    Lets your code editor check the scripts
 ├── dist/            The built game. Made by **Build**
@@ -234,10 +234,19 @@ One in *World* space stays at the place of its object. With several, the one wit
 - An *Input* is for typing: a name, a chat. *Password* shows dots. A script on it hears `onInput(text)` and, on Enter, `onSubmit(text)`. From
   elsewhere, `this.game.ui(object)` has `text`, `focus()`, `blur()` and `focused`. The keys do not reach the game while the player types.
 - **Create inside → UI → Bar** on an enemy makes a health bar: its canvas is in the world. Move the canvas above the head.
+- **Any shape:** *Picture* is the look of a Panel, Button, Input, Image or Bar, and a Bar also has a *Bar picture* for the part that is full. Use a `.png` with
+  see-through parts and choose it in the Inspector, or drag it onto the element. *Picture fit* **Sliced** keeps the corners as they are and stretches the rest, so one
+  small picture suits every size; *Corner size* is how many of its pixels belong to a corner. Sliced, and on a Bar or Input, only the picture shows: no
+  background and no round corners.
+- *Font* takes a `.ttf`, `.otf` or `.woff2` file: import it, then choose it in the Inspector or drag it onto the text. *Default* is the font of the
+  player's device. Letters that the file does not have come from there too, so check that yours has Vietnamese. *Bold* and *Italic* are drawn from
+  the file you chose; for the real ones choose the file of that style.
+- *Align* and *Align up/down* put the text in its element, which shows once that has a width and a height. *Text details* has padding, spacing, an
+  outline and a shadow. A Panel with a Column or Row has the same two for all it holds.
 - Panels with a background keep clicks away from the game; other elements let them through, except buttons.
 
 ```ts
-const score = this.game.ui(this.game.find('Canvas/Score')!)!;  // text, value, image, disabled, element (the HTML element)
+const score = this.game.ui(this.game.find('Canvas/Score')!)!;  // text, value, image, font, disabled, element (the HTML element)
 score.text = `Score: ${points}`;
 this.game.find('Canvas/Game over')!.visible = true;     // hides and shows an element and all in it
 

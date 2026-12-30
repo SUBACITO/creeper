@@ -26,6 +26,8 @@ export type FieldSchema =
   | (FieldBase & { readonly type: 'image'; readonly default: string })
   /** URL of a sound of the project; empty for none. */
   | (FieldBase & { readonly type: 'sound'; readonly default: string })
+  /** URL of a font file. */
+  | (FieldBase & { readonly type: 'font'; readonly default: string })
   | (FieldBase & { readonly type: 'color'; readonly default: string })
   | (FieldBase & { readonly type: 'select'; readonly default: string; readonly options: readonly string[] });
 
@@ -87,6 +89,7 @@ export function normalizeField(field: FieldSchema, value: Json | undefined): Jso
     case 'text':
     case 'image':
     case 'sound':
+    case 'font':
       return typeof value === 'string' ? value : field.default;
   }
 }

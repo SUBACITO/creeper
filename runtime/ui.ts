@@ -24,16 +24,37 @@ export const UI_DEFAULTS = {
   height: 60,
   text: '',
   fontSize: 24,
+  /** A font file of the project; empty is the font of the player's device. */
+  font: '',
   bold: false,
+  italic: false,
   align: 'Center',
+  alignY: 'Middle',
   textColor: '#ffffff',
+  /** Between the text and the sides. */
+  textPadding: 0,
+  letterSpacing: 0,
+  /** Part of the font size. */
+  lineHeight: 1.25,
+  /** Width around the letters. */
+  outline: 0,
+  outlineColor: '#000000',
+  /** There is a shadow when any of these is not 0. */
+  shadowX: 0,
+  shadowY: 0,
+  shadowBlur: 0,
+  shadowColor: '#000000',
   background: '#000000',
   backgroundOpacity: 0.5,
   radius: 8,
   image: '',
   fit: 'Stretch',
+  /** Pixels of the picture that keep their size at each side, for the fit Sliced. */
+  slice: 16,
   value: 1,
   barColor: '#4caf50',
+  /** A picture for the part that is full, instead of the color. */
+  barImage: '',
   goTo: '',
   /** Shown in an Input while it is empty. */
   placeholder: '',
@@ -44,6 +65,9 @@ export const UI_DEFAULTS = {
   arrange: 'Free',
   gap: 12,
   padding: 16,
+  /** Where a panel that arranges puts all it holds. */
+  contentX: 'Center',
+  contentY: 'Middle',
 };
 
 export type UiValues = typeof UI_DEFAULTS;
@@ -69,17 +93,65 @@ function anchorOf(anchor: string): readonly [number, number] {
 const alpha = (color: string, opacity: number) =>
   color + Math.round(Math.min(Math.max(opacity, 0), 1) * 255).toString(16).padStart(2, '0');
 
-const FLEX: Readonly<Record<string, string>> = { Left: 'flex-start', Center: 'center', Right: 'flex-end' };
+const FLEX: Readonly<Record<string, string>> = { Left: 'flex-start', Top: 'flex-start', Center: 'center', Middle: 'center', Right: 'flex-end', Bottom: 'flex-end' };
+/** CSS that fills a layer with a picture. */
+export function pictureStyle({ fit, slice }: Pick<UiValues, 'fit' | 'slice'>, href: string | null): Record<string, string> {
+  const url = href ? `url(${JSON.stringify(href)})` : 'none';
+  const sliced = href !== null && fit === 'Sliced';
+  const side = Math.max(slice, 0);
+  return {
+    'background-image': sliced ? 'none' : url,
+    'background-size': FITS[fit] ?? '100% 100%',
+    'background-position': 'center',
+    'background-repeat': 'no-repeat',
+    // A browser only draws it for an element that has a border
+    border: sliced ? '1px solid transparent' : 'none',
+    'border-image': sliced ? `${url} ${side} fill / round(${side}px * var(--scale, 1), 1px) stretch` : 'none',
+    // In pixels of the screen, not of the canvas: its parts would have thin gaps between them
+    width: sliced ? 'round(100% * var(--scale, 1), 1px)' : '100%',
+    height: sliced ? 'round(100% * var(--scale, 1), 1px)' : '100%',
+    'transform-origin': '0 0',
+    transform: sliced ? 'scale(calc(1 / var(--scale, 1)))' : 'none',
+    // Drawn on its own first, so a place between two pixels makes no gaps either
+    'will-change': sliced ? 'transform' : 'auto',
+  };
+}
+
 const FITS: Readonly<Record<string, string>> = { Stretch: '100% 100%', Contain: 'contain', Cover: 'cover' };
+
+const families = new Map<string, string>();
+
+/** Name for CSS of the font in a file, which starts to load. Until then, and when it cannot, the text has the font of the device. */
+function familyOf(href: string): string {
+  let family = families.get(href);
+  if (!family) {
+    families.set(href, family = `creeper-font-${families.size + 1}`);
+    const face = new FontFace(family, `url(${JSON.stringify(href)})`);
+    document.fonts.add(face);
+    face.load().catch(() => console.warn(`Could not load the font ${href}`));
+  }
+  return family;
+}
+
+/** What the letters take over from their element, as nothing does by itself in the UI. */
+const LETTERS = ['font', 'color', 'text-align', 'letter-spacing', 'text-shadow', '-webkit-text-stroke', 'paint-order'];
+
+const LAYER = { position: 'absolute', inset: '0', 'pointer-events': 'none' };
 
 export type Placement = 'free' | 'row';
 
 /** CSS of an element. `row` is for one that its parent arranges. */
-export function styleOf(v: UiValues, placement: Placement, href: string | null = v.image || null): Record<string, string> {
+export function styleOf(v: UiValues, placement: Placement, href: string | null = v.image || null, family: string | null = null): Record<string, string> {
   const size = (units: number) => (units > 0 ? `${units}px` : 'max-content');
   const [px, py] = anchorOf(v.anchor);
   const stretched = placement === 'free' && v.anchor === 'Stretch';
   const arranged = v.kind === 'Panel' && v.arrange !== 'Free';
+  const column = arranged && v.arrange === 'Column';
+  // One line to type in is always in the middle
+  const [x, y] = v.kind === 'Panel' ? [v.contentX, v.contentY] : [v.align, v.kind === 'Input' ? 'Middle' : v.alignY];
+  // The picture is the shape then, with nothing behind it
+  const shaped = href !== null && (v.fit === 'Sliced' || v.kind === 'Bar' || v.kind === 'Input');
+  const [across, down] = [FLEX[x] ?? 'center', FLEX[y] ?? 'center'];
   return {
     display: 'flex',
     position: placement === 'row' ? 'relative' : 'absolute',
@@ -89,29 +161,30 @@ export function styleOf(v: UiValues, placement: Placement, href: string | null =
     transform: placement === 'row' || stretched ? 'none' : `translate(${-px}%, ${-py}%)`,
     width: stretched ? '100%' : size(v.width),
     height: stretched ? '100%' : size(v.height),
-    'flex-direction': arranged && v.arrange === 'Column' ? 'column' : 'row',
+    'flex-direction': column ? 'column' : 'row',
     gap: arranged ? `${v.gap}px` : '0',
     padding: arranged ? `${v.padding}px` : '0',
-    'align-items': 'center',
-    'justify-content': v.kind === 'Panel' ? 'center' : FLEX[v.align] ?? 'center',
+    'align-items': column ? across : down,
+    'justify-content': column ? down : across,
     'text-align': v.align.toLowerCase(),
-    font: `${v.bold ? 700 : 400} ${v.fontSize}px/1.25 system-ui, sans-serif`,
+    font: `${v.italic ? 'italic ' : ''}${v.bold ? 700 : 400} ${v.fontSize}px/${v.lineHeight} ${family ? `${family}, ` : ''}system-ui, sans-serif`,
+    'letter-spacing': `${v.letterSpacing}px`,
+    // Half of a stroke is under the letters
+    '-webkit-text-stroke': `${Math.max(v.outline, 0) * 2}px ${v.outlineColor}`,
+    'paint-order': 'stroke fill',
+    'text-shadow': v.shadowX || v.shadowY || v.shadowBlur ? `${v.shadowX}px ${v.shadowY}px ${Math.max(v.shadowBlur, 0)}px ${v.shadowColor}` : 'none',
     color: v.textColor,
-    'background-color': alpha(v.background, v.backgroundOpacity),
-    'background-image': href ? `url(${JSON.stringify(href)})` : 'none',
-    'background-size': FITS[v.fit] ?? 'contain',
-    'background-position': 'center',
-    'background-repeat': 'no-repeat',
-    'border-radius': `${v.radius}px`,
+    'background-color': shaped ? 'transparent' : alpha(v.background, v.backgroundOpacity),
+    'border-radius': shaped ? '0' : `${v.radius}px`,
     overflow: v.kind === 'Bar' ? 'hidden' : 'visible',
     // What only shows something lets clicks through to the game
     'pointer-events': v.kind === 'Button' || v.kind === 'Input' || (v.kind === 'Panel' && v.backgroundOpacity > 0) ? 'auto' : 'none',
   };
 }
 
-/** Address of a picture. One that a script drew carries itself and is no file of the project. */
-export const pictureHref = (image: string, hrefOf?: (url: string) => string | null): string | null =>
-  !image ? null : /^(data|blob):/.test(image) || !hrefOf ? image : hrefOf(image);
+/** Address of a picture or font. One that a script drew carries itself and is no file of the project. */
+export const fileHref = (url: string, hrefOf?: (url: string) => string | null): string | null =>
+  !url ? null : /^(data|blob):/.test(url) || !hrefOf ? url : hrefOf(url);
 
 /** The part of the UI that belongs to one object. */
 export class UiElement {
@@ -125,6 +198,8 @@ export class UiElement {
   node: HTMLElement | null = null;
   /** @internal Its children come after this. */
   label: HTMLElement | null = null;
+  /** Its picture, behind all else. */
+  private skin: HTMLElement | null = null;
   private fill: HTMLElement | null = null;
   /** What the player types in. */
   private field: HTMLInputElement | null = null;
@@ -139,7 +214,8 @@ export class UiElement {
     this.node = document.createElement(isButton ? 'button' : 'div');
     this.fill = document.createElement('div');
     this.label = document.createElement('span');
-    this.node.append(this.fill, this.label);
+    this.skin = document.createElement('div');
+    this.node.append(this.skin, this.fill, this.label);
     if (this.values.kind === 'Input' && !options.editing) this.makeField();
     if (!isButton) return;
     // The keys keep going to the game
@@ -202,6 +278,15 @@ export class UiElement {
     this.change({ image: url });
   }
 
+  /** A font file of the project, such as `/models/fonts/title.ttf`. */
+  get font(): string {
+    return this.values.font;
+  }
+
+  set font(url: string) {
+    this.change({ font: url });
+  }
+
   /** A button that cannot be clicked now. */
   get disabled(): boolean {
     return this.off;
@@ -237,10 +322,13 @@ export class UiElement {
 
   /** @internal */
   draw(): void {
-    const { node, fill, label, values } = this;
-    if (!node || !fill || !label) return;
-    const href = pictureHref(values.image, this.options.hrefOf);
-    for (const [name, value] of Object.entries(styleOf(values, this.placement, href))) node.style.setProperty(name, value);
+    const { node, skin, fill, label, values } = this;
+    if (!node || !skin || !fill || !label) return;
+    const font = fileHref(values.font, this.options.hrefOf);
+    const picture = fileHref(values.image, this.options.hrefOf);
+    const barPicture = fileHref(values.barImage, this.options.hrefOf);
+    const style = styleOf(values, this.placement, picture, font && familyOf(font));
+    for (const [name, value] of Object.entries(style)) node.style.setProperty(name, value);
     if (this.options.editing) node.style.setProperty('pointer-events', values.anchor === 'Stretch' && this.placement === 'free' ? 'none' : 'auto');
     node.style.opacity = this.off ? '0.5' : '1';
     if (node instanceof HTMLButtonElement) node.disabled = this.off;
@@ -253,15 +341,18 @@ export class UiElement {
       field.disabled = this.off;
       if (values.maxLength > 0) field.maxLength = values.maxLength;
       else field.removeAttribute('maxlength');
-      Object.assign(field.style, { position: 'absolute', inset: '0', width: '100%', height: '100%', padding: '0 0.5em', font: 'inherit', color: 'inherit', textAlign: 'inherit', borderRadius: 'inherit' });
+      Object.assign(field.style, { position: 'absolute', inset: '0', width: '100%', height: '100%', padding: `0 calc(0.5em + ${values.textPadding}px)`, borderRadius: 'inherit' });
     }
     const shown = values.kind === 'Input' ? (field ? '' : (values.secret ? '•'.repeat(values.text.length) : values.text) || values.placeholder) : values.text;
     label.textContent = values.kind === 'Panel' || values.kind === 'Image' ? '' : shown;
-    Object.assign(label.style, { position: 'relative', width: values.width > 0 ? '100%' : 'auto', whiteSpace: values.width > 0 ? 'pre-wrap' : 'pre', font: 'inherit', color: 'inherit', textAlign: 'inherit', display: label.textContent ? 'block' : 'none', pointerEvents: 'none', padding: values.kind === 'Input' ? '0 0.5em' : '0', opacity: values.kind === 'Input' && !values.text ? '0.6' : '1' });
+    Object.assign(label.style, { position: 'relative', width: values.width > 0 ? '100%' : 'auto', whiteSpace: values.width > 0 ? 'pre-wrap' : 'pre', display: label.textContent ? 'block' : 'none', pointerEvents: 'none', padding: values.kind === 'Input' ? `0 calc(0.5em + ${values.textPadding}px)` : `${values.textPadding}px`, opacity: values.kind === 'Input' && !values.text ? '0.6' : '1' });
+    for (const part of [label, field]) for (const name of LETTERS) part?.style.setProperty(name, 'inherit');
     Object.assign(fill.style, {
-      display: values.kind === 'Bar' ? 'block' : 'none', position: 'absolute', left: '0', top: '0', height: '100%', pointerEvents: 'none',
-      width: `${Math.min(Math.max(values.value, 0), 1) * 100}%`, background: values.barColor,
+      ...LAYER, display: values.kind === 'Bar' ? 'block' : 'none', 'background-color': barPicture ? 'transparent' : values.barColor,
+      // Cut off, so that a picture is not squeezed
+      'clip-path': `inset(0 ${(1 - Math.min(Math.max(values.value, 0), 1)) * 100}% 0 0)`, ...pictureStyle(values, barPicture),
     });
+    Object.assign(skin.style, { ...LAYER, display: picture ? 'block' : 'none', 'border-radius': 'inherit', ...pictureStyle(values, picture) });
   }
 }
 
@@ -289,7 +380,7 @@ export interface UiEntry {
 }
 
 export interface OverlayOptions {
-  /** Address of a picture; null when there is none. */
+  /** Address of a picture or font; null when there is none. */
   hrefOf?(url: string): string | null;
   onClick?(element: UiElement): void;
   /** The player typed. */
@@ -418,6 +509,7 @@ export class Overlay {
     for (const canvas of [this.stage, ...this.canvases.values()]) {
       const { values, object, node } = canvas;
       const scale = canvas.scale = Math.min(width, height) / Math.max(values.units, 1);
+      node!.style.setProperty('--scale', String(scale));
       if (values.space === 'Screen') {
         Object.assign(node!.style, { display: values.enabled ? 'block' : 'none', left: `${left}px`, top: `${top}px`, width: `${(width - left - right) / scale}px`, height: `${(height - top - bottom) / scale}px`, transform: `scale(${scale})` });
         continue;

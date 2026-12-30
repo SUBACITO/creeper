@@ -299,6 +299,7 @@ input[type='color']::-webkit-color-swatch { border: 0; }
 .asset.script { --type: #2b7fe0; }
 .asset.model { --type: #1fb5b5; }
 .asset.image { --type: #b8433a; }
+.asset.font { --type: #8a63d2; }
 .asset:hover { background: var(--hover); }
 .asset:focus { outline: 1px solid var(--accent); background: var(--accent-fill); color: #fff; }
 .asset:focus .asset-size { color: #fff; }
