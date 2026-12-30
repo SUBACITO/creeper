@@ -22,6 +22,13 @@ export const UI_DEFAULTS = {
   y: 0,
   width: 200,
   height: 60,
+  /** Space it leaves to the sides that it stretches to. */
+  left: 0,
+  right: 0,
+  top: 0,
+  bottom: 0,
+  /** Degrees, clockwise. */
+  rotation: 0,
   text: '',
   fontSize: 24,
   /** A font file of the project; empty is the font of the player's device. */
@@ -47,7 +54,18 @@ export const UI_DEFAULTS = {
   background: '#000000',
   backgroundOpacity: 0.5,
   radius: 8,
+  /** Around the background. */
+  border: 0,
+  borderColor: '#ffffff',
+  /** The shadow of the whole element; there is one when any of these is not 0. */
+  boxShadowX: 0,
+  boxShadowY: 0,
+  boxShadowBlur: 0,
+  boxShadowColor: '#000000',
+  boxShadowOpacity: 0.5,
   image: '',
+  /** Its colors are multiplied with this one. */
+  tint: '#ffffff',
   fit: 'Stretch',
   /** Pixels of the picture that keep their size at each side, for the fit Sliced. */
   slice: 16,
@@ -56,6 +74,14 @@ export const UI_DEFAULTS = {
   /** A picture for the part that is full, instead of the color. */
   barImage: '',
   goTo: '',
+  /** What a Button does under the mouse: gets lighter and darker, or has the colors or pictures below. */
+  states: 'Automatic',
+  hoverColor: '#3a8fea',
+  pressedColor: '#0058b0',
+  disabledColor: '#6b6b6b',
+  hoverImage: '',
+  pressedImage: '',
+  disabledImage: '',
   /** Shown in an Input while it is empty. */
   placeholder: '',
   /** Most characters an Input takes; 0 is no limit. */
@@ -63,6 +89,8 @@ export const UI_DEFAULTS = {
   /** For passwords: shows dots. */
   secret: false,
   arrange: 'Free',
+  /** Of a Grid. */
+  columns: 3,
   gap: 12,
   padding: 16,
   /** Where a panel that arranges puts all it holds. */
@@ -117,6 +145,30 @@ export function pictureStyle({ fit, slice }: Pick<UiValues, 'fit' | 'slice'>, hr
   };
 }
 
+/** The sides an anchor such as `Stretch` or `Stretch Top` keeps to on both ends: across, and up and down. */
+export function stretchOf(anchor: string): readonly [boolean, boolean] {
+  const [first, side] = anchor.split(' ');
+  if (first !== 'Stretch') return [false, false];
+  return [side === undefined || side === 'Top' || side === 'Middle' || side === 'Bottom', side === undefined || side === 'Left' || side === 'Center' || side === 'Right'];
+}
+
+/** With a picture and no background, the picture is the shape. */
+const isShaped = (v: UiValues, hasPicture: boolean): boolean => hasPicture && (v.fit === 'Sliced' || v.kind === 'Bar' || v.kind === 'Input');
+const isSeeThrough = (v: UiValues, hasPicture: boolean): boolean => isShaped(v, hasPicture) || (hasPicture && v.backgroundOpacity <= 0);
+
+const hasShadow = (v: UiValues): boolean => v.boxShadowX !== 0 || v.boxShadowY !== 0 || v.boxShadowBlur > 0;
+
+export type ButtonState = 'normal' | 'hover' | 'pressed' | 'disabled';
+
+/** The values of a Button while it is hovered, pressed or disabled. */
+export function inState(v: UiValues, state: ButtonState): UiValues {
+  if (v.kind !== 'Button' || state === 'normal') return v;
+  if (v.states === 'Pictures') return { ...v, image: v[`${state}Image`] || v.image };
+  if (v.states !== 'Colors') return v;
+  const color = v[`${state}Color`];
+  return isSeeThrough(v, v.image !== '') ? { ...v, tint: color } : { ...v, background: color };
+}
+
 const FITS: Readonly<Record<string, string>> = { Stretch: '100% 100%', Contain: 'contain', Cover: 'cover' };
 
 const families = new Map<string, string>();
@@ -133,6 +185,25 @@ function familyOf(href: string): string {
   return family;
 }
 
+let tints = 0;
+
+const preloaded = new Map<string, HTMLImageElement>();
+
+/** So that a button does not flicker the first time it is hovered. */
+function preload(href: string | null): void {
+  if (!href || preloaded.has(href)) return;
+  const image = new Image();
+  image.src = href;
+  preloaded.set(href, image);
+}
+
+/** The shadow of a picture that is the shape. A sliced one is drawn in pixels of the screen. */
+function shadowOf(v: UiValues): string {
+  if (!hasShadow(v) || !isSeeThrough(v, true)) return '';
+  const lengths = [v.boxShadowX, v.boxShadowY, Math.max(v.boxShadowBlur, 0) / 2].map((n) => (v.fit === 'Sliced' ? `calc(${n}px * var(--scale, 1))` : `${n}px`));
+  return `drop-shadow(${lengths.join(' ')} ${alpha(v.boxShadowColor, v.boxShadowOpacity)})`;
+}
+
 /** What the letters take over from their element, as nothing does by itself in the UI. */
 const LETTERS = ['font', 'color', 'text-align', 'letter-spacing', 'text-shadow', '-webkit-text-stroke', 'paint-order'];
 
@@ -144,27 +215,40 @@ export type Placement = 'free' | 'row';
 export function styleOf(v: UiValues, placement: Placement, href: string | null = v.image || null, family: string | null = null): Record<string, string> {
   const size = (units: number) => (units > 0 ? `${units}px` : 'max-content');
   const [px, py] = anchorOf(v.anchor);
-  const stretched = placement === 'free' && v.anchor === 'Stretch';
+  const [wide, tall] = placement === 'free' ? stretchOf(v.anchor) : [false, false];
   const arranged = v.kind === 'Panel' && v.arrange !== 'Free';
   const column = arranged && v.arrange === 'Column';
   // One line to type in is always in the middle
   const [x, y] = v.kind === 'Panel' ? [v.contentX, v.contentY] : [v.align, v.kind === 'Input' ? 'Middle' : v.alignY];
   // The picture is the shape then, with nothing behind it
-  const shaped = href !== null && (v.fit === 'Sliced' || v.kind === 'Bar' || v.kind === 'Input');
+  const shaped = isShaped(v, href !== null);
+  const box = isSeeThrough(v, href !== null) ? [] : [
+    ...(v.border > 0 ? [`0 0 0 ${v.border}px ${v.borderColor}`] : []),
+    ...(hasShadow(v) ? [`${v.boxShadowX}px ${v.boxShadowY}px ${Math.max(v.boxShadowBlur, 0)}px ${Math.max(v.border, 0)}px ${alpha(v.boxShadowColor, v.boxShadowOpacity)}`] : []),
+  ];
+  const moves = [
+    ...(placement === 'free' && !(wide && tall) ? [`translate(${wide ? 0 : -px}%, ${tall ? 0 : -py}%)`] : []),
+    ...(v.rotation ? [`rotate(${v.rotation}deg)`] : []),
+  ];
+  const grid = arranged && v.arrange === 'Grid';
   const [across, down] = [FLEX[x] ?? 'center', FLEX[y] ?? 'center'];
   return {
-    display: 'flex',
+    display: grid ? 'grid' : 'flex',
     position: placement === 'row' ? 'relative' : 'absolute',
     flex: 'none',
-    left: placement !== 'free' ? 'auto' : stretched ? '0' : `calc(${px}% + ${v.x}px)`,
-    top: placement !== 'free' ? 'auto' : stretched ? '0' : `calc(${py}% + ${v.y}px)`,
-    transform: placement === 'row' || stretched ? 'none' : `translate(${-px}%, ${-py}%)`,
-    width: stretched ? '100%' : size(v.width),
-    height: stretched ? '100%' : size(v.height),
+    left: placement !== 'free' ? 'auto' : wide ? `${v.left}px` : `calc(${px}% + ${v.x}px)`,
+    top: placement !== 'free' ? 'auto' : tall ? `${v.top}px` : `calc(${py}% + ${v.y}px)`,
+    transform: moves.join(' ') || 'none',
+    width: wide ? `calc(100% - ${v.left + v.right}px)` : size(v.width),
+    height: tall ? `calc(100% - ${v.top + v.bottom}px)` : size(v.height),
+    'grid-template-columns': grid ? `repeat(${Math.max(Math.round(v.columns), 1)}, max-content)` : 'none',
     'flex-direction': column ? 'column' : 'row',
     gap: arranged ? `${v.gap}px` : '0',
     padding: arranged ? `${v.padding}px` : '0',
-    'align-items': column ? across : down,
+    // Of a grid, what is smaller than its cell is in the middle of it
+    'align-items': grid ? 'center' : column ? across : down,
+    'justify-items': 'center',
+    'align-content': grid ? down : 'normal',
     'justify-content': column ? down : across,
     'text-align': v.align.toLowerCase(),
     font: `${v.italic ? 'italic ' : ''}${v.bold ? 700 : 400} ${v.fontSize}px/${v.lineHeight} ${family ? `${family}, ` : ''}system-ui, sans-serif`,
@@ -176,7 +260,9 @@ export function styleOf(v: UiValues, placement: Placement, href: string | null =
     color: v.textColor,
     'background-color': shaped ? 'transparent' : alpha(v.background, v.backgroundOpacity),
     'border-radius': shaped ? '0' : `${v.radius}px`,
-    overflow: v.kind === 'Bar' ? 'hidden' : 'visible',
+    // Not a border, which takes from the space inside
+    'box-shadow': box.join(', ') || 'none',
+    overflow: v.kind === 'Bar' && !shaped ? 'hidden' : 'visible',
     // What only shows something lets clicks through to the game
     'pointer-events': v.kind === 'Button' || v.kind === 'Input' || (v.kind === 'Panel' && v.backgroundOpacity > 0) ? 'auto' : 'none',
   };
@@ -203,8 +289,12 @@ export class UiElement {
   private fill: HTMLElement | null = null;
   /** What the player types in. */
   private field: HTMLInputElement | null = null;
+  private visible = true;
   private wantsFocus = false;
   private off = false;
+  private hovered = false;
+  private pressed = false;
+  private filter: SVGElement | null = null;
 
   /** @internal */
   constructor(readonly object: Object3D, public data: unknown, private readonly options: OverlayOptions) {
@@ -220,6 +310,14 @@ export class UiElement {
     if (!isButton) return;
     // The keys keep going to the game
     this.node.addEventListener('pointerdown', (event) => event.preventDefault());
+    const follow = (type: string, change: () => void) => this.node!.addEventListener(type, () => {
+      change();
+      if (this.values.states !== 'Automatic') this.draw();
+    });
+    follow('pointerenter', () => { this.hovered = true; });
+    follow('pointerdown', () => { this.pressed = true; });
+    follow('pointerup', () => { this.pressed = false; });
+    for (const type of ['pointerleave', 'pointercancel']) follow(type, () => { this.hovered = this.pressed = false; });
     this.node.addEventListener('mousedown', (event) => event.preventDefault());
     this.node.addEventListener('click', () => { if (!this.off) options.onClick?.(this); });
   }
@@ -256,6 +354,10 @@ export class UiElement {
 
   /** @internal After it was shown or hidden. */
   settle(visible: boolean): void {
+    if (this.node && visible !== this.visible) {
+      this.visible = visible;
+      this.node.style.display = visible ? (this.values.kind === 'Panel' && this.values.arrange === 'Grid' ? 'grid' : 'flex') : 'none';
+    }
     if (!this.wantsFocus || !visible) return;
     this.wantsFocus = false;
     this.field?.focus();
@@ -293,7 +395,10 @@ export class UiElement {
   }
 
   set disabled(value: boolean) {
+    if (this.off === value) return;
     this.off = value;
+    // A disabled button does not hear that the mouse left
+    this.hovered = this.pressed = false;
     this.draw();
   }
 
@@ -320,17 +425,48 @@ export class UiElement {
     this.draw();
   }
 
+  /** CSS that multiplies the picture with a color. */
+  private tinted(color: string): string {
+    if (!/^#[0-9a-f]{6}$/i.test(color) || color.toLowerCase() === '#ffffff') return '';
+    if (!this.filter) {
+      const [svg, filter, matrix] = ['svg', 'filter', 'feColorMatrix'].map((name) => document.createElementNS('http://www.w3.org/2000/svg', name)) as [SVGElement, SVGElement, SVGElement];
+      svg.style.cssText = 'position: absolute; width: 0; height: 0';
+      filter.id = `creeper-tint-${++tints}`;
+      // As a style: the style sheet undoes attributes
+      matrix.style.setProperty('color-interpolation-filters', 'sRGB');
+      filter.append(matrix);
+      svg.append(filter);
+      this.node!.insertBefore(svg, this.label);
+      this.filter = filter;
+    }
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16) / 255);
+    this.filter.firstElementChild!.setAttribute('values', `${r} 0 0 0 0  0 ${g} 0 0 0  0 0 ${b} 0 0  0 0 0 1 0`);
+    return `url(#${this.filter.id})`;
+  }
+
+  private get state(): ButtonState {
+    return this.off ? 'disabled' : this.pressed ? 'pressed' : this.hovered ? 'hover' : 'normal';
+  }
+
   /** @internal */
   draw(): void {
-    const { node, skin, fill, label, values } = this;
+    const { node, skin, fill, label } = this;
     if (!node || !skin || !fill || !label) return;
+    const values = inState(this.values, this.state);
+    const automatic = values.kind !== 'Button' || values.states === 'Automatic';
+    if (values.kind === 'Button' && values.states === 'Pictures') {
+      for (const url of [values.hoverImage, values.pressedImage, values.disabledImage]) preload(fileHref(url, this.options.hrefOf));
+    }
     const font = fileHref(values.font, this.options.hrefOf);
     const picture = fileHref(values.image, this.options.hrefOf);
     const barPicture = fileHref(values.barImage, this.options.hrefOf);
     const style = styleOf(values, this.placement, picture, font && familyOf(font));
     for (const [name, value] of Object.entries(style)) node.style.setProperty(name, value);
     if (this.options.editing) node.style.setProperty('pointer-events', values.anchor === 'Stretch' && this.placement === 'free' ? 'none' : 'auto');
-    node.style.opacity = this.off ? '0.5' : '1';
+    node.style.opacity = this.off && automatic ? '0.5' : '1';
+    // The style sheet makes buttons lighter and darker
+    node.style.filter = automatic ? '' : 'none';
+    if (!this.visible) node.style.display = 'none';
     if (node instanceof HTMLButtonElement) node.disabled = this.off;
     const { field } = this;
     if (field) {
@@ -352,7 +488,7 @@ export class UiElement {
       // Cut off, so that a picture is not squeezed
       'clip-path': `inset(0 ${(1 - Math.min(Math.max(values.value, 0), 1)) * 100}% 0 0)`, ...pictureStyle(values, barPicture),
     });
-    Object.assign(skin.style, { ...LAYER, display: picture ? 'block' : 'none', 'border-radius': 'inherit', ...pictureStyle(values, picture) });
+    Object.assign(skin.style, { ...LAYER, display: picture ? 'block' : 'none', 'border-radius': 'inherit', ...pictureStyle(values, picture), filter: [picture && this.tinted(values.tint), picture && shadowOf(values)].filter(Boolean).join(' ') || 'none' });
   }
 }
 
@@ -527,7 +663,6 @@ export class Overlay {
       if (!node) continue;
       let visible = true;
       for (let above: Object3D | null = object; above; above = above.parent) visible &&= above.visible;
-      node.style.display = visible ? 'flex' : 'none';
       element.settle(visible);
     }
   }

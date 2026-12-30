@@ -1,6 +1,6 @@
 import {
   CAMERA, CinemaPlayer, Input, POST_PROCESSING, PostProcessor, ReplayRecorder, aimCamera, animatedPart, applyAmbient, applyReplayFrame,
-  createGame, enableShadows, readPost, type Game, type NetTransport, type ReplayClip, type SceneData, type ScriptClass,
+  createGame, enableShadows, readPost, type Game, type NetTransport, type ReplayClip, type SceneData, type ScriptClass, stretchOf,
 } from 'creeper';
 import {
   AudioLoader, Box3, Box3Helper, Color, DirectionalLight, GridHelper, Group, HemisphereLight, Light, Matrix4, Object3D, Plane,
@@ -613,7 +613,8 @@ export class ThreeViewport implements Viewport {
       // What a panel arranges, and what is inside a prefab, has no place of its own
       if (element.placement === 'row' || inner.id !== entity.id) return;
 
-      const { node, values: { x, y } } = element;
+      const { node, values: { x, y, anchor } } = element;
+      const [wide, tall] = stretchOf(anchor);
       const scale = overlay.scaleOf(element) * this.zoom();
       const mergeKey = `ui-drag-${++gesture}`;
       const listening = new AbortController();
@@ -621,7 +622,7 @@ export class ThreeViewport implements Viewport {
       const step = this.editor.state.snap ? 10 : 1;
       const to = (from: number, moved: number) => (Math.abs(moved) < 0.5 ? from : Math.round((from + moved) / step) * step);
       const offset = (event: PointerEvent) => [
-        to(x, (event.clientX - down.clientX) / scale) - x, to(y, (event.clientY - down.clientY) / scale) - y,
+        wide ? 0 : to(x, (event.clientX - down.clientX) / scale) - x, tall ? 0 : to(y, (event.clientY - down.clientY) / scale) - y,
       ] as const;
       const moved = (event: PointerEvent) => Math.hypot(event.clientX - down.clientX, event.clientY - down.clientY) > CLICK_DISTANCE;
       let dragging = false;

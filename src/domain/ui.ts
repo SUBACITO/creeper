@@ -18,12 +18,19 @@ const SHOWS_TEXT = ['Text', 'Button', 'Input', 'Bar'];
 const HAS_PICTURE = ['Panel', 'Button', 'Input', 'Image', 'Bar'];
 const ANCHORS = [
   'Top Left', 'Top', 'Top Right', 'Left', 'Center', 'Right', 'Bottom Left', 'Bottom', 'Bottom Right', 'Stretch',
+  // Across the whole width, then from top to bottom
+  'Stretch Top', 'Stretch Middle', 'Stretch Bottom', 'Stretch Left', 'Stretch Center', 'Stretch Right',
 ];
+const WIDE = ['Stretch', 'Stretch Top', 'Stretch Middle', 'Stretch Bottom'];
+const TALL = ['Stretch', 'Stretch Left', 'Stretch Center', 'Stretch Right'];
+const ARRANGED = { kind: ['Panel'], arrange: ['Column', 'Row', 'Grid'] };
 const units = (label: string, value: number, when?: FieldSchema['when']): FieldSchema => ({ type: 'number', label, default: value, step: 1, when });
 const size = (label: string, value: number): FieldSchema => ({ type: 'number', label, default: value, min: 0, step: 1 });
 
 const DETAILS = { group: 'Text details', when: { kind: SHOWS_TEXT } };
 const letters = (label: string, value: number, min?: number) => ({ ...DETAILS, type: 'number', label, default: value, min, step: 1 }) as const;
+
+const FRAME = { group: 'Border and shadow' };
 
 export const UI_SCHEMA: ComponentSchema = {
   label: 'UI',
@@ -43,6 +50,11 @@ export const UI_SCHEMA: ComponentSchema = {
     y: units('Y', 0),
     width: size('Width', 200),
     height: size('Height', 60),
+    left: units('Space left', 0, { anchor: WIDE }),
+    right: units('Space right', 0, { anchor: WIDE }),
+    top: units('Space above', 0, { anchor: TALL }),
+    bottom: units('Space below', 0, { anchor: TALL }),
+    rotation: { type: 'number', label: 'Rotation', default: 0, step: 5 },
     font: { type: 'font', label: 'Font', default: '', when: { kind: SHOWS_TEXT } },
     fontSize: { type: 'number', label: 'Font size', default: 24, min: 1, step: 1, when: { kind: SHOWS_TEXT } },
     bold: { type: 'boolean', label: 'Bold', default: false, when: { kind: SHOWS_TEXT } },
@@ -62,14 +74,30 @@ export const UI_SCHEMA: ComponentSchema = {
     background: { type: 'color', label: 'Background', default: '#000000' },
     backgroundOpacity: { type: 'number', label: 'Opacity', default: 0.5, min: 0, max: 1, step: 0.05 },
     radius: { type: 'number', label: 'Round corners', default: 8, min: 0, step: 1 },
+    border: { ...FRAME, type: 'number', label: 'Border', default: 0, min: 0, step: 1 },
+    borderColor: { ...FRAME, type: 'color', label: 'Border color', default: '#ffffff' },
+    boxShadowX: { ...FRAME, type: 'number', label: 'Shadow X', default: 0, step: 1 },
+    boxShadowY: { ...FRAME, type: 'number', label: 'Shadow Y', default: 0, step: 1 },
+    boxShadowBlur: { ...FRAME, type: 'number', label: 'Shadow blur', default: 0, min: 0, step: 1 },
+    boxShadowColor: { ...FRAME, type: 'color', label: 'Shadow color', default: '#000000' },
+    boxShadowOpacity: { ...FRAME, type: 'number', label: 'Shadow opacity', default: 0.5, min: 0, max: 1, step: 0.05 },
     image: { type: 'image', label: 'Picture', default: '', when: { kind: HAS_PICTURE } },
+    tint: { type: 'color', label: 'Picture tint', default: '#ffffff', when: { kind: HAS_PICTURE } },
     fit: { type: 'select', label: 'Picture fit', default: 'Stretch', options: ['Stretch', 'Contain', 'Cover', 'Sliced'], when: { kind: HAS_PICTURE } },
     slice: { type: 'number', label: 'Corner size', default: 16, min: 0, step: 1, when: { kind: HAS_PICTURE, fit: ['Sliced'] } },
-    arrange: { type: 'select', label: 'Arrange', default: 'Free', options: ['Free', 'Column', 'Row'], when: { kind: ['Panel'] } },
-    gap: { type: 'number', label: 'Gap', default: 12, min: 0, step: 1, when: { kind: ['Panel'], arrange: ['Column', 'Row'] } },
-    padding: { type: 'number', label: 'Padding', default: 16, min: 0, step: 1, when: { kind: ['Panel'], arrange: ['Column', 'Row'] } },
-    contentX: { type: 'select', label: 'Align', default: 'Center', options: ['Left', 'Center', 'Right'], when: { kind: ['Panel'], arrange: ['Column', 'Row'] } },
-    contentY: { type: 'select', label: 'Align up/down', default: 'Middle', options: ['Top', 'Middle', 'Bottom'], when: { kind: ['Panel'], arrange: ['Column', 'Row'] } },
+    states: { type: 'select', label: 'Under the mouse', default: 'Automatic', options: ['Automatic', 'Colors', 'Pictures'], when: { kind: ['Button'] } },
+    ...Object.fromEntries((['Hover', 'Pressed', 'Disabled'] as const).map((name, i) => [`${name.toLowerCase()}Color`, {
+      type: 'color', label: `${name} color`, default: ['#3a8fea', '#0058b0', '#6b6b6b'][i]!, when: { kind: ['Button'], states: ['Colors'] },
+    } as const])),
+    ...Object.fromEntries((['Hover', 'Pressed', 'Disabled'] as const).map((name) => [`${name.toLowerCase()}Image`, {
+      type: 'image', label: `${name} picture`, default: '', when: { kind: ['Button'], states: ['Pictures'] },
+    } as const])),
+    arrange: { type: 'select', label: 'Arrange', default: 'Free', options: ['Free', 'Column', 'Row', 'Grid'], when: { kind: ['Panel'] } },
+    columns: { type: 'number', label: 'Columns', default: 3, min: 1, step: 1, when: { kind: ['Panel'], arrange: ['Grid'] } },
+    gap: { type: 'number', label: 'Gap', default: 12, min: 0, step: 1, when: ARRANGED },
+    padding: { type: 'number', label: 'Padding', default: 16, min: 0, step: 1, when: ARRANGED },
+    contentX: { type: 'select', label: 'Align', default: 'Center', options: ['Left', 'Center', 'Right'], when: ARRANGED },
+    contentY: { type: 'select', label: 'Align up/down', default: 'Middle', options: ['Top', 'Middle', 'Bottom'], when: ARRANGED },
   },
 };
 
