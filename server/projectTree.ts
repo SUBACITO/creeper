@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { isImage, isSound, type ProjectEntry } from '../src/domain/project';
-import { HttpError, MODEL_FILE, PREFAB_SUFFIX } from './projectFiles';
+import { HttpError, MODEL_FILE, PREFAB_SUFFIX, isHomeOrPackage } from './projectFiles';
 import type { ProjectFolder } from './projects';
 import { SCRIPT_FILE } from './scripts';
 
@@ -54,8 +54,8 @@ export class ProjectTree {
     const name = path.basename(file);
     const dir = path.dirname(file);
     if (dir === scenesDir && name.endsWith(sceneSuffix)) return { kind: 'scene', ref: name.slice(0, -sceneSuffix.length) };
-    if (dir === prefabsDir && name.endsWith(PREFAB_SUFFIX)) return { kind: 'prefab', ref: name.slice(0, -PREFAB_SUFFIX.length) };
-    const script = dir === scriptsDir && SCRIPT_FILE.exec(name)?.[1];
+    if (isHomeOrPackage(prefabsDir, dir) && name.endsWith(PREFAB_SUFFIX)) return { kind: 'prefab', ref: name.slice(0, -PREFAB_SUFFIX.length) };
+    const script = scriptsDir && isHomeOrPackage(scriptsDir, dir) && SCRIPT_FILE.exec(name)?.[1];
     if (script) return { kind: 'script', ref: script };
     if ((MODEL_FILE.test(name) || isImage(name) || isSound(name)) && isInside(assetsDir, file)) {
       return { kind: isImage(name) ? 'image' : isSound(name) ? 'sound' : 'model', ref: `${assetsUrl}/${path.relative(assetsDir, file).replaceAll('\\', '/')}` };

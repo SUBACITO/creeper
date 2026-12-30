@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { EnvironmentModuleNode, Plugin, ViteDevServer } from 'vite';
-import { HttpError } from './projectFiles';
+import { HttpError, withPackages } from './projectFiles';
 import type { ProjectFolder } from './projects';
 
 /** Script files start with a capital; other files are helpers they can import. */
@@ -42,16 +42,21 @@ export class ProjectScripts {
   constructor(private readonly folder: ProjectFolder, private readonly modules: ScriptModules) {}
 
   async list(): Promise<ScriptFile[]> {
-    const dir = this.folder.scriptsDir;
-    const names = dir ? await fs.readdir(dir).catch((error: NodeJS.ErrnoException) => {
-      if (error.code === 'ENOENT') return [];
-      throw error;
-    }) : [];
-    return names.sort().flatMap((fileName) => {
-      const name = SCRIPT_FILE.exec(fileName)?.[1];
-      const file = path.join(dir!, fileName);
-      return name ? [{ name, file, url: this.modules.urlOf(file) }] : [];
-    });
+    const { scriptsDir } = this.folder;
+    const found = new Map<string, ScriptFile>();
+    for (const dir of scriptsDir ? await withPackages(scriptsDir) : []) {
+      const names = await fs.readdir(dir).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT') return [];
+        throw error;
+      });
+      for (const fileName of names.sort()) {
+        const name = SCRIPT_FILE.exec(fileName)?.[1];
+        const file = path.join(dir, fileName);
+        // The project's own come first, and count
+        if (name && !found.has(name)) found.set(name, { name, file, url: this.modules.urlOf(file) });
+      }
+    }
+    return [...found.values()];
   }
 
   async create(name: string): Promise<void> {

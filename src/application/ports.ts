@@ -46,6 +46,9 @@ export interface ProjectGateway {
   deleteAsset(projectId: string, url: string): Promise<void>;
   /** Names of the saved scenes that use the asset. */
   findAssetUsage(projectId: string, url: string): Promise<string[]>;
+  /** Download a package from a git repository, or its newest version. Resolves to the changed project. */
+  installPackage(projectId: string, url: string): Promise<Project>;
+  removePackage(projectId: string, name: string): Promise<Project>;
   /** Make a folder a web server can show, from what is saved. */
   build(projectId: string): Promise<BuiltGame>;
 }

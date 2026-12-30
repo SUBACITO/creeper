@@ -6,6 +6,13 @@ export interface PreviewModule {
   readonly export: string;
 }
 
+/** Models, prefabs and scripts that came from a git repository. */
+export interface InstalledPackage {
+  /** Link of the repository, with `#` and a branch or tag when one was chosen. */
+  readonly url: string;
+  readonly commit: string;
+}
+
 export interface Project {
   readonly id: string;
   readonly name: string;
@@ -14,6 +21,8 @@ export interface Project {
   readonly components: Readonly<Record<string, ComponentSchema>>;
   readonly settings: Readonly<Record<string, ObjectSchema>>;
   readonly previews: Readonly<Record<string, PreviewModule>>;
+  /** By name. */
+  readonly packages: Readonly<Record<string, InstalledPackage>>;
 }
 
 /** An entry of the project list. */

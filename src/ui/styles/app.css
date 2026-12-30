@@ -321,6 +321,16 @@ input[type='color']::-webkit-color-swatch { border: 0; }
 .button.wide { width: 100%; }
 .section-body > .button.wide { width: calc(100% - 20px); }
 
+/* Packages */
+.package-install { display: flex; flex: none; gap: 6px; padding: 8px 8px 4px; }
+.package-install .input { flex: 1; min-width: 0; }
+.package-hint { flex: none; padding: 0 10px 8px; color: var(--muted); text-wrap: pretty; }
+.package { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-top: 1px solid var(--raised); }
+.package > svg { flex: none; color: var(--accent); }
+.package > div { flex: 1; min-width: 0; }
+.package b { color: var(--strong); }
+.package span { display: block; overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; user-select: text; }
+
 /* Animator */
 .panel.animator { flex-direction: row; }
 .add-animator { align-self: center; }

@@ -54,6 +54,7 @@ To use Creeper with a game that already exists, put a `creeper.json` in its fold
 | `components` | Data the game reads from an object. Fields become a form in the Inspector |
 | `settings` | Data of the whole scene, such as the sky |
 | `previews` | Game modules that build an object in JavaScript, run by the editor to show it |
+| `packages` | The installed [packages](#packages). Written by Creeper |
 
 The **Project** panel shows this folder, without hidden files, `node_modules` and `dist`. Double-click a scene to open it, a
 model to place it, and a script or another file to open it in your code editor. **+** creates a folder, scene or script.
@@ -148,6 +149,22 @@ objects of an instance. A prefab may contain others, but not itself.
 const enemy = await this.game.instantiate('Enemy', { position: new Vector3(0, 0, 5) }); // also quaternion, parent
 this.game.remove(enemy);
 ```
+
+## Packages
+
+A package is a git repository with models, prefabs and scripts for others to use. Open **Packages** (or **View → Packages**), paste its
+link, such as `https://github.com/someone/fluffy-tree`, and press **Install**. Then drag its prefab from the Project panel into the scene.
+
+- Add `#` and a tag or branch to the link to choose a version: `…/fluffy-tree#v1`. **Update** fetches the newest of what the link names.
+- The files are copied into the project, in `packages/<name>` inside the folders for models, prefabs and scripts, and `creeper.json` notes
+  the link and the commit. Put them in the git repository of your game: it then works without the package's repository.
+- Do not change those files, as an update replaces them; the old ones go to `.creeper/trash`. Unpack an instance to make your own version.
+- Scripts of a package run in Creeper and in your game. Install only what you trust.
+
+**Making one.** A package is an ordinary project: make it in Creeper, try it in a scene, and push the folder to a public repository. The name of
+the repository becomes the name of the package. Scenes, `server` scripts and the `components`, `settings` and `previews` of its `creeper.json` stay behind.
+Names of scripts and prefabs must be free in the game that installs it. A script reaches models through its fields, set in the prefab:
+an address written in the code does not follow when the files move. A package cannot use other packages yet.
 
 ## Sounds
 

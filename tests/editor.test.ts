@@ -5,7 +5,7 @@ import type { Project, ProjectEntry } from '../src/domain/project';
 import { childrenOf, createEntity, pathOf, type Entity, type SceneDocument } from '../src/domain/scene';
 
 const project: Project = {
-  id: 'p', name: 'P', tags: ['Untagged'], layers: ['Default'], settings: {}, previews: {},
+  id: 'p', name: 'P', tags: ['Untagged'], layers: ['Default'], settings: {}, previews: {}, packages: {},
   components: {
     Box: { label: 'Box', gizmo: 'box', fields: {
       enabled: { type: 'boolean', label: 'Enabled', default: true },
@@ -62,6 +62,8 @@ beforeEach(async () => {
     loadPrefabs: async () => prefabFiles,
     loadPrefab: async (_, name) => prefabFiles.find((p) => p.scene.name === name)!,
     createPrefab: async (_, prefab) => { prefabFiles = [...prefabFiles, { scene: prefab, revision: 'p1' }]; },
+    installPackage: async () => ({ ...project, packages: { tree: { url: 'https://example.com/tree', commit: 'abcdef0123' } } }),
+    removePackage: async () => project,
     build: async () => ({ folder: '/games/P/dist', url: '/play', size: 1, scene: 'main', server: null }),
   };
   editor = new Editor(gateway, () => `new${++n}`);

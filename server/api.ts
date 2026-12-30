@@ -6,6 +6,7 @@ import { buildFolder, buildGame, contentType } from './build';
 import { HttpError, ProjectFiles } from './projectFiles';
 import { listFolders } from './folders';
 import { ProjectTree, isInside } from './projectTree';
+import { ProjectPackages } from './packages';
 import type { ProjectRegistry } from './registry';
 import { ProjectScripts, type ScriptModules } from './scripts';
 
@@ -101,6 +102,12 @@ export function createApi(registry: ProjectRegistry, modules: ScriptModules) {
     const prefabs = new ProjectFiles(folder, true);
     const projectScripts = new ProjectScripts(folder, modules);
     const tree = new ProjectTree(folder);
+    const packages = new ProjectPackages(folder, projectScripts);
+    const reopen = async () => {
+      folder = await registry.open(projectId);
+      modules.add(folder);
+      return folder.project;
+    };
     const name = rest[0] ?? '';
     const assetUrl = url.searchParams.get('url') ?? '';
 
@@ -138,6 +145,14 @@ export function createApi(registry: ProjectRegistry, modules: ScriptModules) {
       case 'POST scripts/*': return projectScripts.create(name);
       case 'GET files/*': {
         return sendFile(res, project.assetPath(rest.join('/')));
+      }
+      case 'POST packages': {
+        await packages.install(text((await readJson(req)).url, 'link'));
+        return reopen();
+      }
+      case 'DELETE packages/*': {
+        await packages.remove(name);
+        return reopen();
       }
       case 'POST build': return buildGame(folder, modules);
       case 'GET build/*': {

@@ -1,5 +1,5 @@
 import { DockviewDefaultTab, DockviewReact, type DockviewApi, type DockviewReadyEvent, type IDockviewPanelHeaderProps, type IDockviewPanelProps } from 'dockview-react';
-import { Film, Folder, Globe, Workflow, Layers, SlidersHorizontal, SquareTerminal, Video, type LucideIcon } from 'lucide-react';
+import { Film, Folder, Globe, PackageOpen, Workflow, Layers, SlidersHorizontal, SquareTerminal, Video, type LucideIcon } from 'lucide-react';
 import { Fragment, type FunctionComponent, type ReactNode } from 'react';
 import { PanelBoundary } from './components/PanelBoundary';
 import { AnimatorPanel } from './panels/AnimatorPanel';
@@ -7,6 +7,7 @@ import { CinemaPanel } from './panels/CinemaPanel';
 import { ConsolePanel } from './panels/ConsolePanel';
 import { HierarchyPanel } from './panels/HierarchyPanel';
 import { InspectorPanel } from './panels/InspectorPanel';
+import { PackagesPanel } from './panels/PackagesPanel';
 import { ProjectPanel } from './panels/ProjectPanel';
 import { ScenePanel } from './panels/ScenePanel';
 import { ViewportPanel } from './panels/ViewportPanel';
@@ -20,6 +21,7 @@ const PANELS = {
   inspector: { title: 'Inspector', icon: SlidersHorizontal, component: InspectorPanel },
   scene: { title: 'Scene settings', icon: Globe, component: ScenePanel },
   assets: { title: 'Project', icon: Folder, component: ProjectPanel },
+  packages: { title: 'Packages', icon: PackageOpen, component: PackagesPanel },
   console: { title: 'Console', icon: SquareTerminal, component: ConsolePanel },
   animator: { title: 'Animator', icon: Workflow, component: AnimatorPanel },
   cinema: { title: 'Cinema', icon: Film, component: CinemaPanel },
@@ -30,7 +32,7 @@ export const PANEL_IDS = Object.keys(PANELS) as PanelId[];
 export const panelTitle = (id: PanelId) => PANELS[id].title;
 
 /** Changes made while playing would not reach the running copy. */
-const EDITING_PANELS: ReadonlySet<PanelId> = new Set(['hierarchy', 'inspector', 'scene', 'assets', 'animator']);
+const EDITING_PANELS: ReadonlySet<PanelId> = new Set(['hierarchy', 'inspector', 'scene', 'assets', 'packages', 'animator']);
 
 function LockedWhilePlaying({ children }: { children: ReactNode }) {
   const playing = useEditorState((s) => s.play !== 'stopped');
@@ -60,6 +62,7 @@ export function resetLayout(api: DockviewApi): void {
   api.clear();
   api.addPanel(panel('viewport'));
   api.addPanel({ ...panel('assets'), position: { referencePanel: 'viewport', direction: 'below' }, initialHeight: 250 });
+  api.addPanel({ ...panel('packages'), position: { referencePanel: 'assets', direction: 'within' }, inactive: true });
   api.addPanel({ ...panel('console'), position: { referencePanel: 'assets', direction: 'within' }, inactive: true });
   api.addPanel({ ...panel('hierarchy'), position: { direction: 'right' }, initialWidth: 340 });
   api.addPanel({ ...panel('inspector'), position: { referencePanel: 'hierarchy', direction: 'below' }, initialHeight: Math.round(api.height * 0.62) });
@@ -77,8 +80,8 @@ export function togglePanel(api: DockviewApi, id: PanelId): void {
   const open = api.getPanel(id);
   if (open) return open.api.close();
   const beside = ['assets', 'console'].find((other) => api.getPanel(other));
-  if ((id === 'animator' || id === 'cinema') && beside) api.addPanel({ ...panel(id), position: { referencePanel: beside, direction: 'within' } });
-  else api.addPanel({ ...panel(id), position: { direction: id === 'assets' || id === 'console' || id === 'animator' || id === 'cinema' ? 'below' : 'right' }, initialWidth: 300, initialHeight: 230 });
+  if ((id === 'packages' || id === 'animator' || id === 'cinema') && beside) api.addPanel({ ...panel(id), position: { referencePanel: beside, direction: 'within' } });
+  else api.addPanel({ ...panel(id), position: { direction: id === 'assets' || id === 'console' || id === 'packages' || id === 'animator' || id === 'cinema' ? 'below' : 'right' }, initialWidth: 300, initialHeight: 230 });
 }
 
 export function Dock({ onReady }: { onReady: (api: DockviewApi) => void }) {
