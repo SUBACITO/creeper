@@ -166,6 +166,30 @@ the repository becomes the name of the package. Scenes, `server` scripts and the
 Names of scripts and prefabs must be free in the game that installs it. A script reaches models through its fields, set in the prefab:
 an address written in the code does not follow when the files move. A package cannot use other packages yet.
 
+## Particles
+
+**Object → Particles** makes *Fire*, *Smoke*, *Snow*, *Rain*, *Sparks*, *Confetti* or a *Portal*. Each is a **Particle System** with other values: change them in the
+Inspector for anything else. In the editor it moves while it is selected, and shows a still picture otherwise.
+
+- *Lifetime*, *Speed*, *Size*, *Rotation* and *Spin* are a least and a most: each particle gets something between.
+- *Per second* is a steady stream, *Per metre moved* the dust behind a car. *At once* lets out many at the start of each round, for an explosion, and
+  again as many *Times* as you say. No more come while there are *At most* so many.
+- **Over its lifetime** each one goes through the colors and sizes you draw. Click the bar for a new point, drag it, and press Delete to take it away; every point of the
+  colors has an opacity too. The curve is part of *Size*.
+- *Wind* pushes, *Air drag* slows down, and *Swirl* turns them around the object, in degrees a second.
+- They fly up as the object is turned. *Move with object* keeps those that are out with the object, for a shield; without it they stay behind, for a trail.
+- *Additive* blending makes light of them, for fire and magic. *Brightness* above 1 glows with the Bloom of Post Processing.
+- *Picture* replaces the look; a transparent `.png` is best.
+- The graphics card moves them, so a system is one draw call whatever its number. What costs is many big ones on top of each other.
+- They do not bump into things, and lights and shadows do not touch them.
+
+```ts
+const fire = this.game.particles(this.object)!;   // play(), stop(), clear(), emit(20), playing, alive
+fire.values.rate = 100;                           // everything in the Inspector
+fire.values.colors = [{ at: 0, color: '#4de1ff', alpha: 1 }, { at: 1, color: '#9a5cff', alpha: 0 }];
+const boom = await this.game.instantiate('Explosion', { position }); // remove it once particles(boom).alive is false
+```
+
 ## Sounds
 
 Import `.mp3`, `.ogg` or `.wav` files, and drag one onto an object to give it an **Audio Source**. *3D sound* gets quieter with the

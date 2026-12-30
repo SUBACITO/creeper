@@ -1,10 +1,10 @@
 import {
   BoxGeometry, BufferGeometry, CapsuleGeometry, ConeGeometry, EdgesGeometry, Group, Float32BufferAttribute, LineBasicMaterial,
-  LineSegments, MathUtils, Mesh, MeshBasicMaterial, MeshStandardMaterial, SphereGeometry, CircleGeometry, type Object3D,
+  LineSegments, MathUtils, Mesh, MeshBasicMaterial, MeshStandardMaterial, OctahedronGeometry, SphereGeometry, CircleGeometry, type Object3D,
 } from 'three';
 import { readWaypoints, sampleCatmullRom, lensToFov } from '../../domain/cinema';
 import { isJsonObject, type Json } from '../../domain/json';
-import type { ComponentSchema } from '../../domain/schema';
+import type { ColorStop, ComponentSchema } from '../../domain/schema';
 import { readField } from '../../domain/schema';
 
 const boxEdges = new EdgesGeometry(new BoxGeometry(1, 1, 1));
@@ -68,6 +68,39 @@ function lightGizmo(schema: ComponentSchema, data: Json): Object3D[] {
   return [...parts, ...reach];
 }
 
+const spark = new OctahedronGeometry(0.1);
+
+/** Something to click on, and where particles come from while it is selected. */
+function emitterGizmo(schema: ComponentSchema, data: Json): Object3D[] {
+  const read = (key: string) => readField(schema, data, key);
+  const shape = read('shape');
+  const radius = read('radius') as number;
+  let outline: LineSegments;
+  if (shape === 'Box') {
+    outline = new LineSegments(boxEdges, lineMaterial);
+    outline.scale.fromArray(read('box') as number[]);
+  } else if (shape === 'Sphere') {
+    outline = new LineSegments(ball, lineMaterial);
+    outline.scale.setScalar(radius);
+  } else if (shape === 'Line') {
+    outline = lines([[-radius, 0, 0], [radius, 0, 0]]);
+  } else if (shape === 'Circle') {
+    outline = new LineSegments(ring, lineMaterial);
+    outline.rotation.x = Math.PI / 2;
+    outline.scale.setScalar(radius);
+  } else {
+    const tilt = MathUtils.degToRad(read('angle') as number);
+    const [bottom, top] = [around(32, radius, 0), around(32, radius + Math.sin(tilt), -Math.cos(tilt))];
+    const circle = (edge: number[][]) => edge.flatMap((p, i) => [p, edge[(i + 1) % edge.length]!]);
+    outline = lines([...circle(bottom), ...circle(top), ...bottom.flatMap((p, i) => (i % 8 === 0 ? [p, top[i]!] : []))]);
+    outline.rotation.x = Math.PI / 2;
+  }
+  outline.renderOrder = 10;
+  outline.userData.selectedOnly = true;
+  const { color } = (read('colors') as unknown as readonly ColorStop[])[0]!;
+  return [new Mesh(spark, new MeshBasicMaterial({ color })), outline];
+}
+
 /** Helpers are drawn for the author only: they do not count as part of the object. */
 export const isHelper = (object: Object3D): boolean => object.userData.helper === true;
 
@@ -98,6 +131,8 @@ export function createGizmo(schema: ComponentSchema, data: Json): Object3D | nul
     gizmo.add(mirrorBall.clone(), box);
   } else if (schema.gizmo === 'light') {
     gizmo.add(...lightGizmo(schema, data));
+  } else if (schema.gizmo === 'emitter') {
+    gizmo.add(...emitterGizmo(schema, data));
   } else if (schema.gizmo === 'camera') {
     const fov = lensToFov(String(readField(schema, data, 'lens')), readField(schema, data, 'fov') as number);
     gizmo.add(new LineSegments(viewEdges(fov), lineMaterial), new Mesh(cameraBody, markerMaterial));

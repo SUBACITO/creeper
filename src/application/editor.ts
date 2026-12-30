@@ -10,6 +10,7 @@ import { CANVAS_COMPONENT, CANVAS_SCHEMA, UI_COMPONENT, createUi, isScreenCanvas
 import { BUILT_IN, CAMERA_COMPONENT, CAMERA_SCHEMA, FOLLOW_VIEW } from '../domain/builtIn';
 import { CINEMA_COMPONENT, CINEMA_SCHEMA, DEFAULT_WAYPOINTS, DOLLY_TRACK_COMPONENT, DOLLY_TRACK_SCHEMA, writeWaypoints } from '../domain/cinema';
 import { BUILT_IN_SETTINGS, LIGHTS, LIGHT_COMPONENT, LIGHT_SCHEMA, MATERIAL_COMPONENT, MATERIAL_SCHEMA, PROBE_COMPONENT, PROBE_SCHEMA, type LightKind } from '../domain/looks';
+import { PARTICLES_COMPONENT, PARTICLES_SCHEMA, PARTICLE_PRESETS, type ParticlePreset } from '../domain/particles';
 import { PHYSICS, SHAPE_COLLIDERS } from '../domain/physics';
 import { SHAPES, SHAPE_COMPONENT, SHAPE_SCHEMA, type ShapeName } from '../domain/shapes';
 import { createDefaults, hasSize, type ComponentSchema } from '../domain/schema';
@@ -389,6 +390,19 @@ export class Editor {
     this.apply('Create reflection probe', (scene) => scenes.setTransforms(
       scenes.addEntity(scene, scenes.createEntity({ id, kind: 'group', name: 'Reflection Probe', parentId, components })),
       new Map([[id, { ...IDENTITY, position: parentId ? IDENTITY.position : [x, y + height / 2, z] }]]),
+    ), { selection: [id] });
+  }
+
+  /** Create fire, snow... at the point the camera looks at, or above it. */
+  createParticles(preset: ParticlePreset, inside: EntityId | null = null): void {
+    const parentId = this.home(inside);
+    const id = this.newId();
+    const { height, values } = PARTICLE_PRESETS[preset];
+    const [x, y, z] = this.view?.focusPoint() ?? IDENTITY.position;
+    const components = { [PARTICLES_COMPONENT]: { ...createDefaults(PARTICLES_SCHEMA), ...values } };
+    this.apply(`Create ${preset}`, (scene) => scenes.setTransforms(
+      scenes.addEntity(scene, scenes.createEntity({ id, kind: 'group', name: preset, parentId, components })),
+      new Map([[id, { ...IDENTITY, position: parentId ? IDENTITY.position : [x, y + height, z] }]]),
     ), { selection: [id] });
   }
 

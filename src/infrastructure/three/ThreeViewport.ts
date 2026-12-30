@@ -217,7 +217,8 @@ export class ThreeViewport implements Viewport {
         }
         this.rig.mouse = !this.game.cameraObject && !this.game.input.mouseCaptured;
       }
-      const moving = this.rig.update(dt);
+      const animated = !this.game && this.mirror.animate(dt);
+      const moving = this.rig.update(dt) || animated;
       if (this.compass.animating) this.compass.update(dt);
       const drawStarted = performance.now();
       this.draw();

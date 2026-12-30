@@ -92,6 +92,24 @@ interface Vec3Props extends Pick<Props, 'step' | 'min' | 'label'> {
   readonly onChange: (axis: 0 | 1 | 2, value: number, gesture?: string) => void;
 }
 
+interface RangeProps extends Pick<Props, 'step' | 'min' | 'label'> {
+  readonly value: readonly [number, number];
+  readonly onChange: (value: readonly [number, number], gesture?: string) => void;
+}
+
+/** The least and the most something can be. */
+export function RangeField({ label, value: [low, high], onChange, ...rest }: RangeProps) {
+  return (
+    <div className="field" role="group" aria-label={label}>
+      <span className="field-label">{label}</span>
+      <div className="range">
+        <NumberField {...rest} label="min" ariaLabel={`${label} at least`} value={low} onChange={(n, gesture) => onChange([n, Math.max(n, high)], gesture)} />
+        <NumberField {...rest} label="max" ariaLabel={`${label} at most`} value={high} onChange={(n, gesture) => onChange([Math.min(n, low), n], gesture)} />
+      </div>
+    </div>
+  );
+}
+
 export function Vec3Field({ label, value, onChange, ...rest }: Vec3Props) {
   return (
     <div className="field" role="group" aria-label={label}>
